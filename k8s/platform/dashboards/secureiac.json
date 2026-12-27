@@ -278,7 +278,7 @@
       "type": "loki",
       "uid": "loki"
      },
-     "expr": "{machine=\"fw\"} |= \"nft-drop\"",
+     "expr": "{machine=\"fw\"} |= \"nft-drop\" | regexp \"nft-drop-(?P<chaine>\\\\w+) .*SRC=(?P<src>[0-9.]+) DST=(?P<dst>[0-9.]+).*PROTO=(?P<proto>\\\\w+)(.*DPT=(?P<port>\\\\d+))?\" | line_format \"{{.chaine}} : {{.src}} vers {{.dst}}, {{.proto}} {{.port}}\"",
      "legendFormat": ""
     }
    ],
