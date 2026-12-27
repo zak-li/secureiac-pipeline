@@ -45,6 +45,9 @@ fi
 kubectl apply -f "$rendered/portal.yaml"
 rollout portal statefulset/portal-db
 k8s/vault/setup.sh databases
+# À la première installation, le portail attend un rôle Vault qui vient d'être créé : on le relance sans délai.
+[ -z "$(kubectl -n portal get pod -l app.kubernetes.io/name=portal --field-selector=status.phase=Pending -o name)" ] ||
+  kubectl -n portal rollout restart deployment/portal
 rollout portal deployment/portal
 rollout monitoring deployment/prometheus-server
 rollout monitoring deployment/grafana
