@@ -1,6 +1,10 @@
 #!/usr/sbin/nft -f
 # Pare-feu du site on-premise : tout est refusé, sauf les flux listés ici.
-flush ruleset
+# Seules nos tables sont remplacées : l'agent Azure gère la sienne.
+table inet filter
+delete table inet filter
+table ip nat
+delete table ip nat
 
 table inet filter {
   counter dropped_input { }

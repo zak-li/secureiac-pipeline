@@ -2,3 +2,4 @@ date,scenario,injection,detecte_par,bloque,delai_s
 2026-12-27T15:00:27Z,1,clé d'accès cloud factice dans le code,2. Analyser le code et l'historique,oui,22
 2026-12-27T15:00:48Z,2,port 22 ouvert à 0.0.0.0/0,5. Évaluer les politiques sur le plan,oui,38
 2026-12-27T15:00:58Z,3,image avec une vulnérabilité critique connue,4. Refuser toute vulnérabilité critique corrigeable,oui,45
+2026-12-27T15:07:39Z,4,règle de pare-feu ajoutée à la main,détection de dérive (issue 8),signalé,39

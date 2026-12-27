@@ -37,15 +37,16 @@
     mode: "0644"
 
 # Le fichier peut être correct sans que le noyau l'applique : on contrôle les valeurs actives.
-- name: Relever les paramètres noyau actifs
+# L'écart est compté ici, car Ansible saute les commandes suivantes en mode vérification.
+- name: Comparer les paramètres noyau actifs au code
   ansible.builtin.command: "sysctl -n {{ common_sysctl_all.keys() | join(' ') }}"
   register: common_sysctl_active
-  changed_when: false
+  changed_when: common_sysctl_active.stdout_lines != (common_sysctl_all.values() | map('string') | list)
   check_mode: false
 
 - name: Recharger les paramètres noyau s'ils diffèrent
   ansible.builtin.command: sysctl --system
-  when: common_sysctl_active.stdout_lines != (common_sysctl_all.values() | map('string') | list)
+  when: common_sysctl_active is changed
   changed_when: true
 
 # Ubuntu ne crée ce dossier qu'à la première connexion ; la validation en a besoin.

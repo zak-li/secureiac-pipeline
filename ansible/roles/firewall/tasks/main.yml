@@ -27,25 +27,26 @@
 - name: Charger les règles avant de comparer
   ansible.builtin.meta: flush_handlers
 
-# Une règle ajoutée avec « nft add rule » ne change pas le fichier : on compare aussi les règles actives.
-- name: Relever l'empreinte des règles actives
-  ansible.builtin.command: /usr/local/sbin/nft-fingerprint
-  register: firewall_active
-  changed_when: false
-  failed_when: false
-  check_mode: false
-
 - name: Relever l'empreinte attendue
   ansible.builtin.slurp:
     src: /etc/secureiac/nftables.sha256
   register: firewall_expected
   failed_when: false
 
+# Une règle ajoutée avec « nft add rule » ne change pas le fichier : on compare aussi les règles actives.
+# L'écart est compté ici, car Ansible saute la commande suivante en mode vérification.
+- name: Comparer les règles actives au code
+  ansible.builtin.command: /usr/local/sbin/nft-fingerprint
+  register: firewall_active
+  changed_when: >-
+    firewall_active.rc != 0
+    or firewall_active.stdout != (firewall_expected.content | default('') | b64decode | trim)
+  failed_when: false
+  check_mode: false
+
 - name: Rétablir les règles si elles diffèrent du code
   ansible.builtin.command: /usr/local/sbin/nft-reload
-  when: >-
-    firewall_active.rc | default(1) != 0
-    or firewall_active.stdout | default('') != (firewall_expected.content | default('') | b64decode | trim)
+  when: firewall_active is changed
   changed_when: true
 
 - name: Installer l'export des compteurs

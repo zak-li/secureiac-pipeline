@@ -80,7 +80,7 @@ case $number in
     run=$(gh run list --repo "$repo" --workflow drift.yml --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId')
     gh run watch "$run" --repo "$repo" --interval 5 >/dev/null || true
     issue=$(gh issue list --repo "$repo" --label derive --state open --json body,url --jq '.[] | select(.body | contains("azurerm_network_security_group")) | .url')
-    record "règle de pare-feu ajoutée à la main" "détection de dérive ${issue##*/}" "$([ -n "$issue" ] && echo signalé || echo non)" "$(($(date +%s) - start))"
+    record "règle de pare-feu ajoutée à la main" "détection de dérive (issue ${issue##*/})" "$([ -n "$issue" ] && echo signalé || echo non)" "$(($(date +%s) - start))"
     echo "$issue"
     az network nsg rule delete --resource-group rg-secureiac-onprem --nsg-name nsg-dmz --name RegleManuelle --output none
     echo "Règle retirée"
