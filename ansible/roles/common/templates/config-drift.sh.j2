@@ -3,17 +3,18 @@
 set -uo pipefail
 out=/var/lib/prometheus/node-exporter/config_drift.prom
 
-result=$(cd /opt/secureiac/ansible && ANSIBLE_STDOUT_CALLBACK=json \
-  ansible-playbook -i localhost, -c local site.yml --check -e @/etc/secureiac/vars.json 2>/dev/null)
+result=$(cd /opt/secureiac/ansible && HOME=/root ansible-playbook -i localhost, -c local site.yml --check -e @/etc/secureiac/vars.json 2>&1)
 
-read -r changed failed < <(python3 -c '
-import json, sys
-try:
-    stats = json.loads(sys.stdin.read())["stats"]["localhost"]
-    print(stats["changed"], stats["failures"] + stats["unreachable"])
-except Exception:
-    print(0, 1)
-' <<<"$result")
+recap=$(grep -E '^localhost +:' <<<"$result")
+count() { sed -n "s/.* $1=\([0-9]*\).*/\1/p" <<<"$recap"; }
+if [ -n "$recap" ]; then
+  changed=$(count changed)
+  failed=$(($(count failed) + $(count unreachable)))
+else
+  changed=0 failed=1
+fi
+# Le journal garde le nom des taches en ecart ou en echec.
+awk '/^TASK/ {task = $0} /^(changed|fatal|failed)/ {print task}' <<<"$result" | sort -u
 
 cat > "$out.tmp" <<EOF
 # HELP secureiac_config_drift Nombre de taches Ansible dont l'etat reel differe du code.

@@ -28,6 +28,7 @@
   ansible.builtin.get_url:
     url: "https://raw.githubusercontent.com/k3s-io/k3s/{{ k3s_version | urlencode }}/install.sh"
     dest: /usr/local/sbin/install-k3s
+    checksum: "sha256:{{ k3s_installer_sha256 }}"
     mode: "0750"
 
 - name: Appliquer les changements avant l'installation
