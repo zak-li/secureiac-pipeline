@@ -50,7 +50,9 @@ fqdn=$(public_ip cloud dnsSettings.fqdn)
 tenant_id=$(az account show --query tenantId --output tsv | tr -d '\r')
 key_vault=$(az keyvault list --resource-group "rg-$PROJECT-mgmt" --query '[0].name' --output tsv | tr -d '\r')
 app_identity=$(az identity show --resource-group "rg-$PROJECT-mgmt" --name "id-$PROJECT-vm-app" --query principalId --output tsv | tr -d '\r')
-repository_id=$(curl -sf "https://api.github.com/repos/${REPO#https://github.com/}" | sed -nE '0,/"id"/s/.*"id": ([0-9]+).*/\1/p')
+# Dans le pipeline, GitHub fournit cette valeur : son API anonyme y est vite limitée, car les runners partagent leurs adresses.
+repository_id=${GITHUB_REPOSITORY_ID:-$(curl -sSf "https://api.github.com/repos/${REPO#https://github.com/}" | sed -nE '0,/"id"/s/.*"id": ([0-9]+).*/\1/p')}
+[ -n "$repository_id" ] || { echo "Identifiant du dépôt introuvable" >&2; exit 1; }
 
 peer_key_for_fw="" peer_key_for_k3s=""
 for machine in "${MACHINES[@]}"; do
