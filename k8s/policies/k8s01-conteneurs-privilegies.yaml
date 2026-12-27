@@ -1,0 +1,25 @@
+# K8S01 : aucun conteneur privilégié, dans tout le cluster (scénario 5).
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: k8s01-conteneurs-privilegies
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        # Composants internes de k3s, livrés et mis à jour par k3s lui-même.
+        - { key: kubernetes.io/metadata.name, operator: NotIn, values: [kube-system] }
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  variables:
+    - name: containers
+      expression: >-
+        object.spec.containers + object.spec.?initContainers.orValue([]) + object.spec.?ephemeralContainers.orValue([])
+  validations:
+    - message: "K8S01 : les conteneurs privilégiés sont interdits."
+      expression: >-
+        variables.containers.all(c, c.?securityContext.?privileged.orValue(false) == false)

@@ -38,6 +38,13 @@
     mode: "0644"
   notify: Recharger sysctl
 
+# Ubuntu ne crée ce dossier qu'à la première connexion ; la validation en a besoin.
+- name: Créer le dossier d'exécution de SSH
+  ansible.builtin.file:
+    path: /run/sshd
+    state: directory
+    mode: "0755"
+
 - name: Durcir SSH (CIS 5.1)
   ansible.builtin.template:
     src: sshd.conf.j2

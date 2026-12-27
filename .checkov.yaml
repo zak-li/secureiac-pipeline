@@ -1,0 +1,4 @@
+directory: [infra, app, .github, k8s/portal, k8s/platform]
+framework: [terraform, dockerfile, github_actions, kubernetes]
+compact: true
+quiet: true

@@ -1,0 +1,202 @@
+name: Pipeline
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pipeline-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TF_IN_AUTOMATION: "true"
+  TF_INPUT: "false"
+  ARM_USE_OIDC: "true"
+  ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+  TF_VAR_owner: ${{ vars.OWNER_TAG }}
+  TF_VAR_ssh_public_key: ${{ vars.SSH_PUBLIC_KEY }}
+
+jobs:
+  lint:
+    name: 1. Syntaxe et style
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: .github/scripts/install-tools.sh terraform tflint
+      - run: terraform fmt -check -recursive infra
+      - name: Valider et tester chaque configuration Terraform
+        run: |
+          for directory in infra/bootstrap infra/environments/prod; do
+            echo "::group::$directory"
+            terraform -chdir="$directory" init -backend=false
+            terraform -chdir="$directory" validate
+            terraform -chdir="$directory" test
+            echo "::endgroup::"
+          done
+      - run: tflint --recursive --chdir=infra --minimum-failure-severity=warning
+      - name: Contrôler les scripts et les rôles Ansible
+        run: |
+          shellcheck deploy/*.sh k8s/vault/*.sh .github/scripts/*.sh ansible/roles/*/files/*.sh
+          pipx run ansible-lint==26.11.1 --offline ansible/site.yml
+
+  secrets:
+    name: 2. Recherche de secrets
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: .github/scripts/install-tools.sh gitleaks
+      - name: Analyser le code et tout l'historique
+        run: gitleaks git --redact --verbose .
+
+  static-analysis:
+    name: 3. Analyse statique
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: .github/scripts/install-tools.sh trivy
+      - name: Trivy
+        run: trivy config --exit-code 1 --severity HIGH,CRITICAL --skip-dirs k8s/policies/tests .
+      - name: Checkov
+        run: pipx run checkov==3.4.17 --config-file .checkov.yaml
+
+  image:
+    name: 4. Image et SBOM
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: .github/scripts/install-tools.sh trivy syft
+      - name: Construire
+        run: |
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}/portal:$(git rev-parse HEAD:app/portal)" >> "$GITHUB_ENV"
+          docker build --pull --tag "ghcr.io/${GITHUB_REPOSITORY,,}/portal:$(git rev-parse HEAD:app/portal)" app/portal
+      - name: Générer l'inventaire des composants
+        run: syft "$IMAGE" --output cyclonedx-json=sbom.cdx.json --output table
+      - name: Refuser toute vulnérabilité critique corrigeable
+        run: trivy image --exit-code 1 --severity CRITICAL --ignore-unfixed "$IMAGE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: sbom, path: sbom.cdx.json }
+      - name: Publier l'image contrôlée
+        if: github.ref == 'refs/heads/main'
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin <<<"$TOKEN"
+          docker push "$IMAGE"
+
+  policies:
+    name: 5. Politiques de sécurité
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: .github/scripts/install-tools.sh terraform conftest kyverno
+      - name: Tester les politiques
+        run: |
+          conftest verify --policy policies/terraform
+          conftest verify --policy policies/k3s
+          kyverno test k8s/policies/tests
+      - name: Contrôler la configuration de k3s
+        run: conftest test --policy policies/k3s ansible/roles/k3s/files/config.yaml
+      - name: Contrôler les manifestes Kubernetes
+        run: |
+          kubectl kustomize k8s/portal > /tmp/portal.yaml
+          kyverno apply k8s/policies/*.yaml --resource /tmp/portal.yaml --values-file k8s/policies/tests/values.yaml
+      - name: Calculer le plan de déploiement
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        working-directory: infra/environments/prod
+        run: |
+          terraform init -backend-config="storage_account_name=${{ vars.STATE_STORAGE_ACCOUNT }}"
+          terraform plan -lock=false -out=tfplan
+          terraform show -json tfplan > "$RUNNER_TEMP/plan.json"
+      - name: Évaluer les politiques sur le plan
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        run: conftest test --policy policies/terraform "$RUNNER_TEMP/plan.json"
+
+  deploy:
+    name: 6. Déploiement en production
+    needs: [lint, secrets, static-analysis, image, policies]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    # L'environnement impose une approbation manuelle avant de délivrer l'identité d'écriture.
+    environment: production
+    concurrency: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_APPLY_CLIENT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: .github/scripts/install-tools.sh terraform conftest
+      # Le plan est recalculé puis contrôlé ici : c'est exactement celui-là qui est appliqué.
+      - name: Planifier, contrôler, appliquer
+        working-directory: infra/environments/prod
+        run: |
+          terraform init -backend-config="storage_account_name=${{ vars.STATE_STORAGE_ACCOUNT }}"
+          terraform plan -out=tfplan
+          terraform show -json tfplan > "$RUNNER_TEMP/plan.json"
+          conftest test --policy ../../../policies/terraform "$RUNNER_TEMP/plan.json"
+          terraform apply tfplan
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.AZURE_APPLY_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Configurer les machines et le cluster
+        run: deploy/deploy.sh
+
+  verify:
+    name: 7. Vérification après déploiement
+    needs: deploy
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      PUBLIC_FQDN: ${{ vars.PUBLIC_FQDN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: deploy/verify.sh
+
+  report:
+    name: Résultats dans la supervision
+    needs: [lint, secrets, static-analysis, image, policies, deploy, verify]
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PUBLIC_FQDN: ${{ vars.PUBLIC_FQDN }}
+      RESULTS: ${{ toJSON(needs) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Publier le résultat de chaque étape
+        run: |
+          {
+            echo "# TYPE secureiac_pipeline_stage_success gauge"
+            jq -r 'to_entries[] | select(.value.result != "skipped" and .value.result != "cancelled")
+              | "secureiac_pipeline_stage_success{stage=\"\(.key)\"} \(if .value.result == "success" then 1 else 0 end)"' <<<"$RESULTS"
+            echo "# TYPE secureiac_pipeline_last_run_timestamp_seconds gauge"
+            echo "secureiac_pipeline_last_run_timestamp_seconds $(date +%s)"
+          } | .github/scripts/report-metrics.sh pipeline

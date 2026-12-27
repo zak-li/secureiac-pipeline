@@ -1,0 +1,6 @@
+version: 2
+updates:
+  - { package-ecosystem: github-actions, directory: /, schedule: { interval: weekly } }
+  - { package-ecosystem: terraform, directories: [/infra/bootstrap, /infra/environments/prod], schedule: { interval: weekly } }
+  - { package-ecosystem: pip, directory: /app/portal, schedule: { interval: weekly } }
+  - { package-ecosystem: docker, directory: /app/portal, schedule: { interval: weekly } }

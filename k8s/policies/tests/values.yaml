@@ -1,0 +1,8 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Values
+metadata: { name: values }
+namespaceSelector:
+  - name: portal
+    labels: { secureiac/profile: restricted, kubernetes.io/metadata.name: portal }
+  - name: default
+    labels: { kubernetes.io/metadata.name: default }

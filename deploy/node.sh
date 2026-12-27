@@ -3,9 +3,9 @@
 #   MODE   wireguard-key (affiche la clé publique) ou converge (applique la configuration)
 #   REPO, COMMIT, VARS_B64   source du code et paramètres de la machine
 set -euo pipefail
-export DEBIAN_FRONTEND=noninteractive HOME=/root
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 HOME=/root
 
-apt_get() { apt-get -qq -o DPkg::Lock::Timeout=300 -o Dpkg::Use-Pty=0 "$@" >/dev/null; }
+apt_get() { apt-get -qq -o DPkg::Lock::Timeout=300 -o Dpkg::Use-Pty=0 "$@" >/dev/null 2>&1; }
 
 if [ "$MODE" = wireguard-key ]; then
   cloud-init status --wait >/dev/null 2>&1 || true

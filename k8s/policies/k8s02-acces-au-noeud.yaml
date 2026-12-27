@@ -1,0 +1,28 @@
+# K8S02 : aucun accès aux ressources du nœud.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: k8s02-acces-au-noeud
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        # Composants internes de k3s, livrés et mis à jour par k3s lui-même.
+        - { key: kubernetes.io/metadata.name, operator: NotIn, values: [kube-system] }
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  variables:
+    - name: containers
+      expression: >-
+        object.spec.containers + object.spec.?initContainers.orValue([]) + object.spec.?ephemeralContainers.orValue([])
+  validations:
+    - message: "K8S02 : hostNetwork, hostPID et hostIPC sont interdits."
+      expression: >-
+        !object.spec.?hostNetwork.orValue(false) && !object.spec.?hostPID.orValue(false) && !object.spec.?hostIPC.orValue(false)
+    - message: "K8S02 : les volumes hostPath sont interdits."
+      expression: >-
+        object.spec.?volumes.orValue([]).all(v, !has(v.hostPath))

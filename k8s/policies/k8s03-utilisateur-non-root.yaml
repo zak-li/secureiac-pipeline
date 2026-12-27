@@ -1,0 +1,27 @@
+# K8S03 : les applications ne tournent pas en root et ne peuvent pas gagner de privilèges.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: k8s03-utilisateur-non-root
+spec:
+  validationActions: [Deny]
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        secureiac/profile: restricted
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  variables:
+    - name: containers
+      expression: >-
+        object.spec.containers + object.spec.?initContainers.orValue([]) + object.spec.?ephemeralContainers.orValue([])
+  validations:
+    - message: "K8S03 : le pod doit déclarer runAsNonRoot: true."
+      expression: >-
+        object.spec.?securityContext.?runAsNonRoot.orValue(false) == true
+    - message: "K8S03 : allowPrivilegeEscalation doit valoir false."
+      expression: >-
+        variables.containers.all(c, c.?securityContext.?allowPrivilegeEscalation.orValue(true) == false)

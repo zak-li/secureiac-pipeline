@@ -1,0 +1,22 @@
+apiVersion: cli.kyverno.io/v1alpha1
+kind: Test
+metadata: { name: admission }
+policies:
+  - ../k8s01-conteneurs-privilegies.yaml
+  - ../k8s02-acces-au-noeud.yaml
+  - ../k8s03-utilisateur-non-root.yaml
+  - ../k8s04-registres-autorises.yaml
+  - ../k8s05-limites-de-ressources.yaml
+resources: [pods.yaml]
+variables: values.yaml
+results:
+  - { policy: k8s01-conteneurs-privilegies, isValidatingPolicy: true, kind: Pod, resources: [portal/conforme], result: pass }
+  - { policy: k8s01-conteneurs-privilegies, isValidatingPolicy: true, kind: Pod, resources: [default/privilegie], result: fail }
+  - { policy: k8s02-acces-au-noeud, isValidatingPolicy: true, kind: Pod, resources: [portal/conforme], result: pass }
+  - { policy: k8s02-acces-au-noeud, isValidatingPolicy: true, kind: Pod, resources: [default/acces-noeud], result: fail }
+  - { policy: k8s03-utilisateur-non-root, isValidatingPolicy: true, kind: Pod, resources: [portal/conforme], result: pass }
+  - { policy: k8s03-utilisateur-non-root, isValidatingPolicy: true, kind: Pod, resources: [portal/root], result: fail }
+  - { policy: k8s04-registres-autorises, isValidatingPolicy: true, kind: Pod, resources: [portal/conforme], result: pass }
+  - { policy: k8s04-registres-autorises, isValidatingPolicy: true, kind: Pod, resources: [portal/registre-inconnu], result: fail }
+  - { policy: k8s05-limites-de-ressources, isValidatingPolicy: true, kind: Pod, resources: [portal/conforme], result: pass }
+  - { policy: k8s05-limites-de-ressources, isValidatingPolicy: true, kind: Pod, resources: [portal/sans-limites], result: fail }
