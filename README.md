@@ -64,7 +64,8 @@ SSH est fermé. Il ne s'ouvre que pour les adresses de `admin_cidrs`, vide par d
 | 7. Vérification | services et ports testés depuis Internet |
 
 Le pipeline s'authentifie auprès d'Azure et de Vault avec son jeton OIDC : aucun mot de passe n'est enregistré.
-`drift.yml` compare Azure au code toutes les 30 minutes et tient à jour une issue `derive`.
+`drift.yml` compare Azure au code et tient à jour une issue `derive`. `drift-relay.yml` le lance toutes les 30 minutes,
+car GitHub ne garantit pas les horaires de `schedule`.
 Chaque machine se compare elle-même au code toutes les 15 minutes.
 
 ## Organisation du code
@@ -95,7 +96,8 @@ L'abonnement est lu dans la variable `ARM_SUBSCRIPTION_ID` ; il n'est jamais éc
 
 1. Dans `infra/bootstrap`, copier `terraform.tfvars.example` vers `terraform.tfvars`, le remplir, puis lancer `terraform init` et `terraform apply`.
 2. Reporter les sorties dans les variables et secrets GitHub utilisés par `.github/workflows/pipeline.yml`.
-3. Pousser sur `main`, puis approuver le déploiement dans GitHub.
+3. Créer l'environnement GitHub `derive-attente`, avec un délai de 30 minutes et la branche `main` pour seule branche autorisée.
+4. Pousser sur `main`, puis approuver le déploiement dans GitHub.
 
 Sans le pipeline, avec un compte Azure autorisé :
 
@@ -128,5 +130,8 @@ Les mesures sont ajoutées à `scenarios/results/mesures.csv`.
 ```
 az vm deallocate --ids $(az vm list --query "[?starts_with(name, 'vm-secureiac-')].id" --output tsv)
 ```
+
+Arrêter aussi le relais, sinon chaque contrôle signale une supervision injoignable : `gh workflow disable drift-relay.yml`.
+Pour reprendre : `gh workflow enable drift-relay.yml`, puis `gh workflow run drift-relay.yml`.
 
 Les machines redémarrent avec `az vm start` et les mêmes arguments. Disques et adresses IP restent facturés.

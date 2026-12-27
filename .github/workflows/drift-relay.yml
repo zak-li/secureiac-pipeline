@@ -1,0 +1,31 @@
+name: Relais du contrôle de dérive
+
+# GitHub ne garantit pas l'horaire de « schedule » et peut ne jamais le lancer. Ce relais attend 30 minutes,
+# lance le contrôle, puis se relance lui-même. L'attente vient du minuteur de l'environnement
+# « derive-attente » : elle n'occupe aucun runner. Pour l'arrêter : gh workflow disable drift-relay.yml
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+# Un seul relais actif à la fois : un nouveau lancement remplace celui qui attend.
+concurrency: relais-derive
+
+jobs:
+  relais:
+    name: Attendre, puis lancer le contrôle
+    runs-on: ubuntu-24.04
+    environment: derive-attente
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Lancer le contrôle
+        run: gh workflow run drift.yml --ref main
+      - name: Programmer le suivant
+        if: always()
+        run: gh workflow run drift-relay.yml --ref main
