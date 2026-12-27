@@ -35,3 +35,10 @@ path "kv/data/pipeline/*" {
 path "kv/data/grafana" {
   capabilities = ["create", "read", "update"]
 }
+# Révocation des comptes de base de données en cas d'incident.
+path "sys/leases/lookup/database/*" {
+  capabilities = ["list", "sudo"]
+}
+path "sys/leases/revoke-prefix/database/*" {
+  capabilities = ["update", "sudo"]
+}
