@@ -26,6 +26,22 @@ resource "azurerm_network_security_group" "this" {
     }
   }
 
+  dynamic "security_rule" {
+    for_each = var.outbound_rules
+
+    content {
+      name                         = security_rule.value.name
+      priority                     = security_rule.value.priority
+      direction                    = "Outbound"
+      access                       = "Allow"
+      protocol                     = "Tcp"
+      source_port_range            = "*"
+      source_address_prefixes      = security_rule.value.sources
+      destination_address_prefixes = security_rule.value.destinations
+      destination_port_ranges      = security_rule.value.ports
+    }
+  }
+
   # Remplace la règle Azure par défaut qui autorise tout le trafic interne au réseau virtuel.
   security_rule {
     name                       = "DenyAllInbound"

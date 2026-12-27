@@ -132,6 +132,10 @@ locals {
         # Trafic routé entre zones : le filtrage fin est fait par nftables sur le pare-feu.
         { name = "AllowInternalZones", priority = 210, protocol = "*", sources = [local.zones.app, local.zones.db], ports = ["*"] },
       ])
+      # Le trafic sorti du tunnel garde l'adresse du VPN, inconnue du réseau virtuel : Azure le refuserait.
+      outbound = [
+        { name = "AllowCloudToZones", priority = 100, sources = local.cloud_sources, destinations = [local.zones.app, local.zones.db], ports = ["5432", "8080", "9100"] },
+      ]
     }
 
     app = {
@@ -167,6 +171,7 @@ module "security" {
   location            = local.sites[each.value.site].location
   subnet_id           = each.value.subnet_id
   inbound_rules       = each.value.rules
+  outbound_rules      = try(each.value.outbound, [])
   tags                = merge(local.tags, { zone = each.key })
 }
 

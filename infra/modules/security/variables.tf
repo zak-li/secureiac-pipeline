@@ -34,6 +34,18 @@ variable "inbound_rules" {
   }
 }
 
+variable "outbound_rules" {
+  description = "Flux sortants à ajouter aux règles Azure par défaut, qui n'acceptent que les sources du réseau virtuel."
+  type = list(object({
+    name         = string
+    priority     = number
+    sources      = list(string)
+    destinations = list(string)
+    ports        = list(string)
+  }))
+  default = []
+}
+
 variable "tags" {
   description = "Étiquettes obligatoires."
   type        = map(string)

@@ -50,6 +50,16 @@ run "filtrage_par_defaut" {
     error_message = "Seul le port 443 du site cloud peut être ouvert à Internet."
   }
 
+  # Sans cette règle, le trafic sorti du tunnel est bloqué par les règles sortantes d'Azure.
+  assert {
+    condition = anytrue([
+      for rule in module.security["dmz"].rules :
+      rule.direction == "Outbound" && rule.access == "Allow" &&
+      contains(rule.source_address_prefixes, "10.99.0.0/30") && contains(rule.destination_port_ranges, "5432")
+    ])
+    error_message = "Le pare-feu doit pouvoir transmettre le trafic du VPN vers les zones internes."
+  }
+
   assert {
     condition = alltrue([
       for name in ["k3s", "dmz"] : alltrue([for rule in module.security[name].rules : rule.destination_port_range != "22"])
