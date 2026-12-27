@@ -1,0 +1,29 @@
+#!/bin/bash
+# Compare la machine au code, sans rien modifier, et publie le nombre d'écarts pour Prometheus.
+set -uo pipefail
+out=/var/lib/prometheus/node-exporter/config_drift.prom
+
+result=$(cd /opt/secureiac/ansible && ANSIBLE_STDOUT_CALLBACK=json \
+  ansible-playbook -i localhost, -c local site.yml --check -e @/etc/secureiac/vars.json 2>/dev/null)
+
+read -r changed failed < <(python3 -c '
+import json, sys
+try:
+    stats = json.loads(sys.stdin.read())["stats"]["localhost"]
+    print(stats["changed"], stats["failures"] + stats["unreachable"])
+except Exception:
+    print(0, 1)
+' <<<"$result")
+
+cat > "$out.tmp" <<EOF
+# HELP secureiac_config_drift Nombre de taches Ansible dont l'etat reel differe du code.
+# TYPE secureiac_config_drift gauge
+secureiac_config_drift ${changed}
+# HELP secureiac_config_drift_failed Vaut plus de 0 si le controle n'a pas pu aboutir.
+# TYPE secureiac_config_drift_failed gauge
+secureiac_config_drift_failed ${failed}
+# HELP secureiac_config_drift_timestamp_seconds Date du dernier controle.
+# TYPE secureiac_config_drift_timestamp_seconds gauge
+secureiac_config_drift_timestamp_seconds $(date +%s)
+EOF
+mv "$out.tmp" "$out"

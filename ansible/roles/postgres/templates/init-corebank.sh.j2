@@ -1,0 +1,30 @@
+#!/bin/bash
+# Crée la base et le compte vault_admin. Le mot de passe initial vient du coffre Azure, lu avec
+# l'identité de la machine ; Vault le remplace dès sa première connexion.
+set -euo pipefail
+
+psql_admin() { runuser -u postgres -- psql -v ON_ERROR_STOP=1 -qAt "$@"; }
+
+token=$(curl -sf -H Metadata:true --max-time 10 \
+  "http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https://vault.azure.net" \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
+password=$(curl -sf --max-time 20 -H @- \
+  "https://{{ key_vault_name }}.vault.azure.net/secrets/postgres-bootstrap?api-version=7.4" \
+  <<<"Authorization: Bearer ${token}" | python3 -c 'import json, sys; print(json.load(sys.stdin)["value"])')
+
+[ "$(psql_admin -c "SELECT count(*) FROM pg_roles WHERE rolname = 'corebank_reader'")" = 1 ] ||
+  psql_admin -c "CREATE ROLE corebank_reader NOLOGIN"
+
+if [ "$(psql_admin -c "SELECT count(*) FROM pg_roles WHERE rolname = 'vault_admin'")" = 0 ]; then
+  # Le mot de passe passe par l'entrée standard : il n'apparaît pas dans la liste des processus.
+  psql_admin <<<"SET log_statement = 'none'; CREATE ROLE vault_admin LOGIN CREATEROLE PASSWORD '${password}';"
+fi
+psql_admin -c "GRANT corebank_reader TO vault_admin WITH ADMIN OPTION"
+
+[ "$(psql_admin -c "SELECT count(*) FROM pg_database WHERE datname = 'corebank'")" = 1 ] ||
+  psql_admin -c "CREATE DATABASE corebank"
+psql_admin -c "REVOKE CONNECT ON DATABASE corebank FROM PUBLIC"
+psql_admin -c "GRANT CONNECT ON DATABASE corebank TO corebank_reader, vault_admin"
+psql_admin -d corebank -f /usr/local/share/secureiac/schema.sql
+
+touch /var/lib/postgresql/.corebank-ready

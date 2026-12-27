@@ -1,0 +1,69 @@
+- name: Installer PostgreSQL
+  ansible.builtin.apt:
+    name: [postgresql, python3-psycopg2]
+    install_recommends: false
+
+- name: Relever la version installée
+  ansible.builtin.find:
+    paths: /etc/postgresql
+    file_type: directory
+  register: postgres_versions
+
+- name: Retenir le dossier de configuration
+  ansible.builtin.set_fact:
+    postgres_conf: "{{ (postgres_versions.files | map(attribute='path') | sort | last) }}/main"
+
+- name: Configurer l'écoute, le chiffrement et la journalisation
+  ansible.builtin.copy:
+    dest: "{{ postgres_conf }}/conf.d/secureiac.conf"
+    content: |
+      listen_addresses = '{{ ip.db }}'
+      ssl = on
+      password_encryption = 'scram-sha-256'
+      log_connections = on
+      log_disconnections = on
+      log_statement = 'ddl'
+      log_line_prefix = '%m [%p] %q%u@%d %h '
+    owner: postgres
+    group: postgres
+    mode: "0640"
+  notify: Redémarrer PostgreSQL
+
+- name: Limiter les connexions à l'application et à Vault, en TLS
+  ansible.builtin.copy:
+    dest: "{{ postgres_conf }}/pg_hba.conf"
+    content: |
+      # Type    Base      Utilisateur  Source                 Méthode
+      local     all       postgres                            peer
+      hostssl   corebank  all          {{ net.app }}          scram-sha-256
+      hostssl   corebank  all          {{ ip.vpn_cloud }}/32  scram-sha-256
+    owner: postgres
+    group: postgres
+    mode: "0640"
+  notify: Redémarrer PostgreSQL
+
+- name: Appliquer les changements avant la suite
+  ansible.builtin.meta: flush_handlers
+
+- name: Créer le dossier du schéma
+  ansible.builtin.file:
+    path: /usr/local/share/secureiac
+    state: directory
+    mode: "0755"
+
+- name: Installer le schéma
+  ansible.builtin.copy:
+    src: schema.sql
+    dest: /usr/local/share/secureiac/schema.sql
+    mode: "0644"
+
+- name: Installer le script d'initialisation
+  ansible.builtin.template:
+    src: init-corebank.sh.j2
+    dest: /usr/local/sbin/init-corebank
+    mode: "0750"
+
+- name: Créer la base et le compte réservé à Vault
+  ansible.builtin.command: /usr/local/sbin/init-corebank
+  args:
+    creates: /var/lib/postgresql/.corebank-ready

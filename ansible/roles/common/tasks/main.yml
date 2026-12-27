@@ -1,0 +1,145 @@
+- name: Installer les paquets de base
+  ansible.builtin.apt:
+    name:
+      - auditd
+      - audispd-plugins
+      - chrony
+      - libpam-pwquality
+      - prometheus-node-exporter
+      - unattended-upgrades
+    install_recommends: false
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Retirer les services inutiles (CIS 2.x)
+  ansible.builtin.apt:
+    name: [telnet, rsync, ftp, tnftp]
+    state: absent
+    purge: true
+
+- name: Désactiver les modules noyau inutiles
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/secureiac.conf
+    content: |
+      {% for module in common_disabled_modules %}
+      install {{ module }} /bin/false
+      blacklist {{ module }}
+      {% endfor %}
+    mode: "0644"
+
+- name: Appliquer les paramètres noyau
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-secureiac.conf
+    content: |
+      {% for key, value in common_sysctl.items() %}
+      {{ key }} = {{ value }}
+      {% endfor %}
+      net.ipv4.ip_forward = {{ common_ip_forward }}
+    mode: "0644"
+  notify: Recharger sysctl
+
+- name: Durcir SSH (CIS 5.1)
+  ansible.builtin.template:
+    src: sshd.conf.j2
+    dest: /etc/ssh/sshd_config.d/10-secureiac.conf
+    mode: "0600"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Recharger ssh
+
+- name: Afficher la bannière légale
+  ansible.builtin.copy:
+    dest: "{{ item }}"
+    content: "Acces reserve aux personnes autorisees. Toute activite est journalisee.\n"
+    mode: "0644"
+  loop: [/etc/issue, /etc/issue.net]
+
+- name: Exiger des mots de passe robustes (CIS 5.3)
+  ansible.builtin.copy:
+    dest: /etc/security/pwquality.conf.d/secureiac.conf
+    content: |
+      minlen = 14
+      minclass = 4
+      maxrepeat = 3
+      dictcheck = 1
+    mode: "0644"
+
+- name: Limiter la durée de vie des mots de passe (CIS 5.4)
+  ansible.builtin.lineinfile:
+    path: /etc/login.defs
+    regexp: "^{{ item.key }}\\s"
+    line: "{{ item.key }}\t{{ item.value }}"
+  loop:
+    - { key: PASS_MAX_DAYS, value: 365 }
+    - { key: PASS_MIN_DAYS, value: 1 }
+    - { key: PASS_WARN_AGE, value: 7 }
+    - { key: UMASK, value: "027" }
+
+- name: Interdire les vidages mémoire
+  ansible.builtin.copy:
+    dest: /etc/security/limits.d/secureiac.conf
+    content: "* hard core 0\n"
+    mode: "0644"
+
+- name: Restreindre les fichiers sensibles (CIS 7.1)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    owner: root
+    group: root
+    mode: og-rwx
+  loop:
+    - /etc/crontab
+    - /etc/cron.hourly
+    - /etc/cron.daily
+    - /etc/cron.weekly
+    - /etc/cron.monthly
+    - /etc/cron.d
+    - /boot/grub/grub.cfg
+
+- name: Journaliser les actions sensibles (CIS 6.2)
+  ansible.builtin.copy:
+    src: audit.rules
+    dest: /etc/audit/rules.d/50-secureiac.rules
+    mode: "0640"
+  notify: Recharger auditd
+
+- name: Activer les mises à jour de sécurité automatiques
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    mode: "0644"
+
+- name: Créer le dossier des métriques locales
+  ansible.builtin.file:
+    path: /var/lib/prometheus/node-exporter
+    state: directory
+    mode: "0755"
+
+- name: Installer le contrôle de dérive
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: config-drift.sh.j2, dest: /usr/local/sbin/config-drift, mode: "0750" }
+    - { src: config-drift.service.j2, dest: /etc/systemd/system/config-drift.service, mode: "0644" }
+    - { src: config-drift.timer.j2, dest: /etc/systemd/system/config-drift.timer, mode: "0644" }
+  notify: Recharger systemd
+
+- name: Démarrer les services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop: [auditd, chrony, prometheus-node-exporter]
+
+- name: Appliquer les changements avant la suite
+  ansible.builtin.meta: flush_handlers
+
+- name: Programmer le contrôle de dérive
+  ansible.builtin.systemd_service:
+    name: config-drift.timer
+    enabled: true
+    state: started
+  when: not ansible_check_mode

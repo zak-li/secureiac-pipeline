@@ -1,0 +1,4 @@
+- name: Redémarrer Fluent Bit
+  ansible.builtin.systemd_service:
+    name: fluent-bit
+    state: restarted

@@ -1,0 +1,70 @@
+- name: Installer nftables
+  ansible.builtin.apt:
+    name: nftables
+    install_recommends: false
+
+- name: Installer le contrôle des règles actives
+  ansible.builtin.copy:
+    src: "{{ item }}.sh"
+    dest: "/usr/local/sbin/{{ item }}"
+    mode: "0750"
+  loop: [nft-fingerprint, nft-reload]
+
+- name: Écrire les règles de filtrage
+  ansible.builtin.template:
+    src: nftables.conf.j2
+    dest: /etc/nftables.conf
+    mode: "0600"
+    validate: /usr/sbin/nft -c -f %s
+  notify: Recharger nftables
+
+- name: Activer nftables
+  ansible.builtin.systemd_service:
+    name: nftables
+    enabled: true
+    state: started
+
+- name: Charger les règles avant de comparer
+  ansible.builtin.meta: flush_handlers
+
+# Une règle ajoutée avec « nft add rule » ne change pas le fichier : on compare aussi les règles actives.
+- name: Relever l'empreinte des règles actives
+  ansible.builtin.command: /usr/local/sbin/nft-fingerprint
+  register: firewall_active
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Relever l'empreinte attendue
+  ansible.builtin.slurp:
+    src: /etc/secureiac/nftables.sha256
+  register: firewall_expected
+  failed_when: false
+
+- name: Rétablir les règles si elles diffèrent du code
+  ansible.builtin.command: /usr/local/sbin/nft-reload
+  when: >-
+    firewall_active.rc | default(1) != 0
+    or firewall_active.stdout | default('') != (firewall_expected.content | default('') | b64decode | trim)
+  changed_when: true
+
+- name: Installer l'export des compteurs
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: nft-metrics.sh, dest: /usr/local/sbin/nft-metrics, mode: "0750" }
+    - { src: nft-metrics.service, dest: /etc/systemd/system/nft-metrics.service, mode: "0644" }
+    - { src: nft-metrics.timer, dest: /etc/systemd/system/nft-metrics.timer, mode: "0644" }
+  notify: Recharger systemd
+
+- name: Appliquer les changements avant la suite
+  ansible.builtin.meta: flush_handlers
+
+- name: Programmer l'export des compteurs
+  ansible.builtin.systemd_service:
+    name: nft-metrics.timer
+    enabled: true
+    state: started
+  when: not ansible_check_mode

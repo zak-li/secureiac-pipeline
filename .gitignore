@@ -1,0 +1,20 @@
+# État et plans Terraform : contiennent des données sensibles
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan.json
+crash.log
+
+# Valeurs locales : seuls les fichiers .example sont versionnés
+*.tfvars
+*.tfbackend
+
+# Clés et secrets
+*.pem
+*.key
+id_*
+.env
+
+# Document de l'école, à ne pas publier
+*.pdf

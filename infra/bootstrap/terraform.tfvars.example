@@ -1,0 +1,8 @@
+owner = "nom-du-binome"
+
+github = {
+  owner    = "compte-github"
+  owner_id = 0
+  repo     = "secureiac-pipeline"
+  repo_id  = 0
+}

@@ -1,0 +1,27 @@
+# Chaque machine applique sa propre configuration en local : aucun port SSH à ouvrir au pipeline.
+# Exemple : ansible-playbook -i localhost, -c local site.yml -e machine=fw
+- name: Configurer la machine
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  become: true
+
+  vars:
+    machine_roles:
+      fw: [common, wireguard, firewall, logs]
+      k3s: [common, wireguard, k3s, logs]
+      db: [common, postgres, logs]
+      app: [common, core_api, logs]
+
+  tasks:
+    - name: Vérifier le nom de la machine
+      ansible.builtin.assert:
+        that: machine in machine_roles
+        fail_msg: "machine doit valoir fw, k3s, db ou app"
+
+    - name: Appliquer les rôles
+      ansible.builtin.include_role:
+        name: "{{ role_name_item }}"
+      loop: "{{ machine_roles[machine] }}"
+      loop_control:
+        loop_var: role_name_item

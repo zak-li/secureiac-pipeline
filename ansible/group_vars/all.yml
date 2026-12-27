@@ -1,0 +1,20 @@
+# Plan d'adressage : mêmes valeurs que infra/environments/prod/main.tf.
+net:
+  k3s: 10.10.1.0/24
+  app: 10.20.10.0/24
+  db: 10.20.20.0/24
+  vpn: 10.99.0.0/30
+
+ip:
+  k3s: 10.10.1.4
+  fw: 10.20.0.4
+  app: 10.20.10.4
+  db: 10.20.20.4
+  vpn_onprem: 10.99.0.1
+  vpn_cloud: 10.99.0.2
+
+vpn_port: 51820
+
+# Services du cluster joignables par le VPN uniquement : le NSG n'ouvre que le port 443 à Internet.
+vault_node_port: 30820
+loki_node_port: 30310

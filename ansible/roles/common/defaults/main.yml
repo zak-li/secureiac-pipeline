@@ -1,0 +1,39 @@
+# Modules noyau inutiles sur un serveur (CIS Ubuntu 24.04, sections 1.1.1 et 3.2).
+common_disabled_modules:
+  - cramfs
+  - freevxfs
+  - hfs
+  - hfsplus
+  - jffs2
+  - udf
+  - usb-storage
+  - dccp
+  - rds
+  - sctp
+  - tipc
+
+# Paramètres réseau et noyau (CIS, sections 1.5 et 3.3).
+common_sysctl:
+  kernel.randomize_va_space: 2
+  kernel.yama.ptrace_scope: 1
+  fs.suid_dumpable: 0
+  net.ipv4.conf.all.send_redirects: 0
+  net.ipv4.conf.default.send_redirects: 0
+  net.ipv4.conf.all.accept_redirects: 0
+  net.ipv4.conf.default.accept_redirects: 0
+  net.ipv4.conf.all.secure_redirects: 0
+  net.ipv4.conf.default.secure_redirects: 0
+  net.ipv4.conf.all.accept_source_route: 0
+  net.ipv4.conf.default.accept_source_route: 0
+  net.ipv4.conf.all.log_martians: 1
+  net.ipv4.conf.default.log_martians: 1
+  net.ipv4.icmp_echo_ignore_broadcasts: 1
+  net.ipv4.icmp_ignore_bogus_error_responses: 1
+  net.ipv4.tcp_syncookies: 1
+  net.ipv6.conf.all.accept_redirects: 0
+  net.ipv6.conf.default.accept_redirects: 0
+  net.ipv6.conf.all.accept_ra: 0
+  net.ipv6.conf.default.accept_ra: 0
+
+# Le pare-feu et k3s routent du trafic ; les autres machines ne doivent pas le faire.
+common_ip_forward: "{{ 1 if machine in ['fw', 'k3s'] else 0 }}"

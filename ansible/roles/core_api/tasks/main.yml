@@ -1,0 +1,35 @@
+- name: Installer les dépendances
+  ansible.builtin.apt:
+    name: [gunicorn, python3-flask, python3-psycopg2]
+    install_recommends: false
+
+- name: Créer le dossier de l'API
+  ansible.builtin.file:
+    path: /opt/core-api
+    state: directory
+    mode: "0755"
+
+- name: Installer l'API
+  ansible.builtin.copy:
+    src: app.py
+    dest: /opt/core-api/app.py
+    mode: "0644"
+  notify: Redémarrer l'API
+
+- name: Installer le service
+  ansible.builtin.template:
+    src: core-api.service.j2
+    dest: /etc/systemd/system/core-api.service
+    mode: "0644"
+  notify:
+    - Recharger systemd
+    - Redémarrer l'API
+
+- name: Appliquer les changements avant la suite
+  ansible.builtin.meta: flush_handlers
+
+- name: Démarrer l'API
+  ansible.builtin.systemd_service:
+    name: core-api
+    enabled: true
+    state: started

@@ -1,0 +1,47 @@
+- name: Préparer les dossiers
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0700"
+  loop: [/etc/rancher/k3s, /var/lib/rancher/k3s/server/logs]
+
+- name: Fixer les paramètres noyau exigés par le kubelet durci
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/90-kubelet.conf
+    content: |
+      vm.panic_on_oom = 0
+      vm.overcommit_memory = 1
+      kernel.panic = 10
+      kernel.panic_on_oops = 1
+    mode: "0644"
+  notify: Recharger sysctl
+
+- name: Configurer k3s
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "/etc/rancher/k3s/{{ item }}"
+    mode: "0600"
+  loop: [config.yaml, audit.yaml]
+  notify: Redémarrer k3s
+
+- name: Télécharger l'installateur de la version choisie
+  ansible.builtin.get_url:
+    url: "https://raw.githubusercontent.com/k3s-io/k3s/{{ k3s_version | urlencode }}/install.sh"
+    dest: /usr/local/sbin/install-k3s
+    mode: "0750"
+
+- name: Appliquer les changements avant l'installation
+  ansible.builtin.meta: flush_handlers
+
+- name: Installer k3s
+  ansible.builtin.command: /usr/local/sbin/install-k3s
+  environment:
+    INSTALL_K3S_VERSION: "{{ k3s_version }}"
+  args:
+    creates: /usr/local/bin/k3s
+
+- name: Démarrer k3s
+  ansible.builtin.systemd_service:
+    name: k3s
+    enabled: true
+    state: started

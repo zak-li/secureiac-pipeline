@@ -1,0 +1,41 @@
+- name: Ajouter la clé du dépôt Fluent Bit
+  ansible.builtin.get_url:
+    url: https://packages.fluentbit.io/fluentbit.key
+    dest: /etc/apt/keyrings/fluentbit.asc
+    mode: "0644"
+
+- name: Ajouter le dépôt Fluent Bit
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/fluentbit.list
+    content: "deb [signed-by=/etc/apt/keyrings/fluentbit.asc] https://packages.fluentbit.io/ubuntu/noble noble main\n"
+    mode: "0644"
+  register: logs_repository
+
+- name: Actualiser la liste des paquets
+  ansible.builtin.apt:
+    update_cache: true
+  when: logs_repository is changed and not ansible_check_mode
+
+- name: Installer Fluent Bit
+  ansible.builtin.apt:
+    name: fluent-bit
+    install_recommends: false
+
+- name: Créer le dossier d'état
+  ansible.builtin.file:
+    path: /var/lib/fluent-bit
+    state: directory
+    mode: "0750"
+
+- name: Envoyer les journaux système à Loki
+  ansible.builtin.template:
+    src: fluent-bit.conf.j2
+    dest: /etc/fluent-bit/fluent-bit.conf
+    mode: "0644"
+  notify: Redémarrer Fluent Bit
+
+- name: Démarrer Fluent Bit
+  ansible.builtin.systemd_service:
+    name: fluent-bit
+    enabled: true
+    state: started

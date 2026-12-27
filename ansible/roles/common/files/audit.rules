@@ -1,0 +1,17 @@
+# Comptes et privilèges
+-w /etc/passwd -p wa -k identity
+-w /etc/shadow -p wa -k identity
+-w /etc/group -p wa -k identity
+-w /etc/sudoers -p wa -k scope
+-w /etc/sudoers.d/ -p wa -k scope
+
+# Configuration réseau, pare-feu et VPN
+-w /etc/nftables.conf -p wa -k network
+-w /etc/wireguard/ -p wa -k network
+-w /etc/ssh/ -p wa -k sshd
+
+# Commandes exécutées avec les droits root par un utilisateur
+-a always,exit -F arch=b64 -S execve -C uid!=euid -F euid=0 -k user_emulation
+
+# Chargement de modules noyau
+-a always,exit -F arch=b64 -S init_module,finit_module,delete_module -k kernel_modules

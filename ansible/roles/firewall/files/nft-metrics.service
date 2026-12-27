@@ -1,0 +1,6 @@
+[Unit]
+Description=Export des compteurs nftables
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/nft-metrics

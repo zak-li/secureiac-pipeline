@@ -1,0 +1,6 @@
+[Unit]
+Description=Export de l etat WireGuard
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/wg-metrics

@@ -1,0 +1,4 @@
+- name: Redémarrer k3s
+  ansible.builtin.shell:
+    cmd: systemctl cat k3s >/dev/null 2>&1 || exit 0; systemctl restart k3s
+  changed_when: true

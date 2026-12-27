@@ -1,0 +1,24 @@
+[SERVICE]
+    Flush         5
+    Daemon        off
+    Log_Level     warn
+    storage.path  /var/lib/fluent-bit/
+
+[INPUT]
+    Name            systemd
+    Tag             host
+    Read_From_Tail  on
+    Strip_Underscores on
+    DB              /var/lib/fluent-bit/journal.db
+    Mem_Buf_Limit   10M
+
+[OUTPUT]
+    Name        loki
+    Match       *
+    Host        {{ '127.0.0.1' if machine == 'k3s' else ip.vpn_cloud }}
+    Port        {{ loki_node_port }}
+    Labels      job=journal, machine={{ machine }}, site={{ 'cloud' if machine == 'k3s' else 'onprem' }}
+    Label_Keys  $SYSLOG_IDENTIFIER
+    Line_Format key_value
+    Remove_Keys BOOT_ID, MACHINE_ID, CURSOR
+    Retry_Limit 10

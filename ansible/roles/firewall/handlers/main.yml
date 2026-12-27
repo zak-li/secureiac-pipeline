@@ -1,0 +1,3 @@
+- name: Recharger nftables
+  ansible.builtin.command: /usr/local/sbin/nft-reload
+  changed_when: true

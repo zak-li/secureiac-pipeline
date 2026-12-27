@@ -1,0 +1,52 @@
+#!/usr/sbin/nft -f
+# Pare-feu du site on-premise : tout est refusé, sauf les flux listés ici.
+flush ruleset
+
+table inet filter {
+  counter dropped_input { }
+  counter dropped_forward { }
+  counter accepted_forward { }
+
+  chain input {
+    type filter hook input priority filter; policy drop;
+
+    ct state established,related accept
+    ct state invalid drop
+    iif "lo" accept
+    icmp type { echo-request, destination-unreachable, time-exceeded } accept
+    udp sport 67 udp dport 68 accept comment "DHCP Azure"
+    ip saddr {{ peer_public_ip }} udp dport {{ vpn_port }} accept comment "VPN"
+    iifname "wg0" ip saddr { {{ ip.vpn_cloud }}, {{ net.k3s }} } tcp dport 9100 accept comment "Metriques"
+    tcp dport 22 accept comment "SSH, sources limitees par le NSG"
+
+    limit rate 10/second log prefix "nft-drop-input " level info
+    counter name dropped_input drop
+  }
+
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+
+    ct state established,related accept
+    ct state invalid drop
+
+    ip saddr {{ net.app }} ip daddr {{ net.db }} tcp dport 5432 counter name accepted_forward accept comment "Application vers base"
+
+    iifname "wg0" ip saddr { {{ ip.vpn_cloud }}, {{ net.k3s }} } ip daddr {{ net.app }} tcp dport { 8080, 9100 } counter name accepted_forward accept comment "Cloud vers application"
+    iifname "wg0" ip saddr { {{ ip.vpn_cloud }}, {{ net.k3s }} } ip daddr {{ net.db }} tcp dport { 5432, 9100 } counter name accepted_forward accept comment "Vault et metriques vers base"
+
+    oifname "wg0" ip saddr {{ net.app }} ip daddr {{ ip.vpn_cloud }} tcp dport {{ vault_node_port }} counter name accepted_forward accept comment "Application vers Vault"
+    oifname "wg0" ip saddr { {{ net.app }}, {{ net.db }} } ip daddr {{ ip.vpn_cloud }} tcp dport {{ loki_node_port }} counter name accepted_forward accept comment "Journaux vers Loki"
+
+    ip saddr { {{ net.app }}, {{ net.db }} } ip daddr != 10.0.0.0/8 tcp dport { 80, 443 } counter name accepted_forward accept comment "Mises a jour"
+
+    limit rate 10/second log prefix "nft-drop-forward " level info
+    counter name dropped_forward drop
+  }
+}
+
+table ip nat {
+  chain postrouting {
+    type nat hook postrouting priority srcnat; policy accept;
+    ip saddr { {{ net.app }}, {{ net.db }} } ip daddr != 10.0.0.0/8 masquerade
+  }
+}

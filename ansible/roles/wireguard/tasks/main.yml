@@ -1,0 +1,44 @@
+# peer_public_key et peer_public_ip sont fournis par le script de déploiement (données publiques).
+- name: Installer WireGuard
+  ansible.builtin.apt:
+    name: wireguard-tools
+    install_recommends: false
+
+- name: Générer la clé privée sur la machine, sans jamais l'exporter
+  ansible.builtin.shell:
+    cmd: umask 077 && wg genkey > /etc/wireguard/private.key
+    creates: /etc/wireguard/private.key
+
+- name: Configurer le tunnel
+  ansible.builtin.template:
+    src: wg0.conf.j2
+    dest: /etc/wireguard/wg0.conf
+    mode: "0600"
+  notify: Redémarrer le tunnel
+
+- name: Démarrer le tunnel
+  ansible.builtin.systemd_service:
+    name: wg-quick@wg0
+    enabled: true
+    state: started
+
+- name: Installer l'export de l'état du VPN
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { src: wg-metrics.sh, dest: /usr/local/sbin/wg-metrics, mode: "0750" }
+    - { src: wg-metrics.service, dest: /etc/systemd/system/wg-metrics.service, mode: "0644" }
+    - { src: wg-metrics.timer, dest: /etc/systemd/system/wg-metrics.timer, mode: "0644" }
+  notify: Recharger systemd
+
+- name: Appliquer les changements avant la suite
+  ansible.builtin.meta: flush_handlers
+
+- name: Programmer l'export
+  ansible.builtin.systemd_service:
+    name: wg-metrics.timer
+    enabled: true
+    state: started
+  when: not ansible_check_mode
