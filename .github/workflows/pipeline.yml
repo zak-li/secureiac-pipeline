@@ -54,8 +54,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { fetch-depth: 0, persist-credentials: false }
       - run: .github/scripts/install-tools.sh gitleaks
-      - name: Analyser le code et tout l'historique
-        run: gitleaks git --redact --verbose .
+      # Limité à la branche contrôlée : un secret poussé sur une autre branche bloque la sienne, pas celle-ci.
+      - name: Analyser le code et l'historique
+        run: gitleaks git --redact --verbose --log-opts=HEAD .
 
   static-analysis:
     name: 3. Analyse statique

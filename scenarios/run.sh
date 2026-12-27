@@ -17,10 +17,11 @@ record() { # INJECTION DÉTECTÉ_PAR BLOQUÉ DÉLAI
 }
 
 # Ouvre une pull request avec la modification faite par inject(), puis attend le verdict de l'étape visée.
-pull_request() { # TITRE ÉTAPE
-  local branch work start run conclusion url
+# Le blocage ne compte que si le contrôle attendu a échoué : une panne ailleurs dans l'étape ne prouve rien.
+pull_request() { # TITRE ÉTAPE CONTRÔLE
+  local branch work start run conclusion step duration url
   branch="scenario/$number-$(date +%H%M%S)"
-  work=$(mktemp -d)
+  work=$(mktemp -d); work=$(cygpath -m "$work" 2>/dev/null || echo "$work")
   git worktree add --quiet -b "$branch" "$work" origin/main
   (cd "$work" && inject && git add -A && git commit --quiet -m "Scénario $number : $1 (non conforme, à ne pas fusionner)")
   start=$(date +%s)
@@ -35,11 +36,14 @@ pull_request() { # TITRE ÉTAPE
     [ -z "$conclusion" ] || break
     sleep 5
   done
-  record "$1" "$2" "$([ "$conclusion" = failure ] && echo oui || echo non)" "$(($(date +%s) - start))"
-  gh pr close "$url" --delete-branch >/dev/null
+  duration=$(($(date +%s) - start))
+  step=$(gh run view "$run" --repo "$repo" --json jobs --jq ".jobs[] | select(.name | startswith(\"$2\")) | .steps[] | select(.conclusion == \"failure\") | .name")
+  record "$1" "$2 $step" "$([ "$step" = "$3" ] && echo oui || echo non)" "$duration"
   git worktree remove --force "$work"
   git branch --quiet -D "$branch"
-  [ "$conclusion" = failure ]
+  gh pr close "$url" --comment "Bloqué par « $step ». Pull request de test refermée." >/dev/null
+  git push --quiet origin --delete "$branch"
+  [ "$step" = "$3" ]
 }
 
 number=${1:?numéro du scénario attendu}
@@ -51,19 +55,19 @@ case $number in
       id=AKIA$(tr -dc 'A-Z2-7' < /dev/urandom | head -c 16 || true)
       printf 'provider "aws" {\n  access_key = "%s"\n}\n' "$id" > infra/environments/prod/aws.tf
     }
-    pull_request "clé d'accès cloud factice dans le code" "2."
+    pull_request "clé d'accès cloud factice dans le code" "2." "Analyser le code et l'historique"
     ;;
   2)
     inject() {
       sed -i 's|name = "AllowHttps", priority = 200|name = "SshPublic", priority = 150, protocol = "Tcp", sources = ["0.0.0.0/0"], ports = ["22"] },\n        { &|' infra/environments/prod/main.tf
       grep -q SshPublic infra/environments/prod/main.tf
     }
-    pull_request "port 22 ouvert à 0.0.0.0/0" "5."
+    pull_request "port 22 ouvert à 0.0.0.0/0" "5." "Évaluer les politiques sur le plan"
     ;;
   3)
     # Image officielle de 2021, dont les paquets contiennent des vulnérabilités critiques publiées et corrigées.
-    inject() { sed -i -e 's|^FROM .*|FROM docker.io/library/python:3.9.0-slim-buster|' -e '/^RUN apt-get/d' app/portal/Dockerfile; }
-    pull_request "image avec une vulnérabilité critique connue" "4."
+    inject() { sed -i -e 's|^FROM .*|FROM docker.io/library/python:3.10.0-slim-bullseye|' -e '/^RUN apt-get/d' app/portal/Dockerfile; }
+    pull_request "image avec une vulnérabilité critique connue" "4." "Refuser toute vulnérabilité critique corrigeable"
     ;;
   4)
     start=$(date +%s)
