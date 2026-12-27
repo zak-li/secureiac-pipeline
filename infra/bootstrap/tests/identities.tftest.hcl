@@ -33,8 +33,9 @@ mock_provider "random" {}
 mock_provider "time" {}
 
 variables {
-  owner  = "test"
-  github = { owner = "octo", owner_id = 1, repo = "demo", repo_id = 2 }
+  owner                 = "test"
+  key_vault_allowed_ips = ["203.0.113.10"]
+  github                = { owner = "octo", owner_id = 1, repo = "demo", repo_id = 2 }
 }
 
 run "moindre_privilege_du_pipeline" {
@@ -52,6 +53,11 @@ run "moindre_privilege_du_pipeline" {
       for key, assignment in azurerm_role_assignment.site : assignment.role_definition_name == "Reader" if endswith(key, "-plan")
     ])
     error_message = "L'identité plan doit rester en lecture seule."
+  }
+
+  assert {
+    condition     = azurerm_key_vault.this.network_acls[0].default_action == "Deny"
+    error_message = "Le coffre doit refuser toute adresse non déclarée."
   }
 
   assert {

@@ -39,3 +39,13 @@ variable "github" {
     repo_id  = number
   })
 }
+
+variable "key_vault_allowed_ips" {
+  description = "Adresses publiques admises par le coffre : les deux extrémités du VPN et, pendant l'amorçage, votre poste."
+  type        = list(string)
+
+  validation {
+    condition     = alltrue([for ip in var.key_vault_allowed_ips : can(cidrnetmask("${ip}/32"))])
+    error_message = "Indiquer des adresses IPv4 simples, sans masque."
+  }
+}

@@ -22,9 +22,14 @@ run() {
   script=$(mktemp)
   # Sans cette première ligne, Azure exécute le script avec sh.
   { echo '#!/bin/bash'; printf 'export %q\n' "$@"; cat deploy/node.sh; } > "$script"
-  output=$(az vm run-command invoke --resource-group "$(resource_group "$machine")" --name "vm-$PROJECT-$machine" \
-    --command-id RunShellScript --scripts "@$(cygpath -m "$script" 2>/dev/null || echo "$script")" \
-    --query 'value[0].message' --output tsv | tr -d '\r')
+  # Azure n'accepte qu'une commande à la fois par machine : on attend la fin de la précédente.
+  for _ in $(seq 60); do
+    output=$(az vm run-command invoke --resource-group "$(resource_group "$machine")" --name "vm-$PROJECT-$machine" \
+      --command-id RunShellScript --scripts "@$(cygpath -m "$script" 2>/dev/null || echo "$script")" \
+      --query 'value[0].message' --output tsv 2>&1 | tr -d '\r') || true
+    grep -q '(Conflict)' <<<"$output" || break
+    sleep 10
+  done
   rm -f "$script"
   printf '%s\n' "$output"
 }
@@ -55,8 +60,8 @@ for machine in "${MACHINES[@]}"; do
   esac
 done
 
-for machine in "${MACHINES[@]}"; do
-  peer_key="" peer_ip=""
+converge() {
+  local machine=$1 peer_key="" peer_ip="" vars output
   [ "$machine" = fw ] && peer_key=$peer_key_for_fw peer_ip=$cloud_ip
   [ "$machine" = k3s ] && peer_key=$peer_key_for_k3s peer_ip=$onprem_ip
 
@@ -66,8 +71,18 @@ for machine in "${MACHINES[@]}"; do
  "github_repository_id": "$repository_id"}
 EOF
   )
-  echo "== $machine"
   output=$(run "$machine" MODE=converge "REPO=$REPO" "COMMIT=$COMMIT" "VARS_B64=$(base64 -w0 <<<"$vars")")
-  printf '%s\n' "$output"
-  grep -q "^CONVERGED=$COMMIT" <<<"$output" || { echo "Échec de la configuration de $machine" >&2; exit 1; }
+  printf '== %s\n%s\n' "$machine" "$output"
+  grep -q "^CONVERGED=$COMMIT" <<<"$output" || { echo "Échec de la configuration de $machine" >&2; return 1; }
+}
+
+wanted() { [[ " ${MACHINES[*]} " == *" $1 "* ]]; }
+
+# Le pare-feu d'abord : il donne accès à Internet au site on-premise. Le cluster en dernier : Vault se connecte à la base.
+if wanted fw; then converge fw; fi
+jobs=()
+for machine in db app; do
+  if wanted "$machine"; then converge "$machine" & jobs+=($!); fi
 done
+for job in "${jobs[@]}"; do wait "$job"; done
+if wanted k3s; then converge k3s; fi

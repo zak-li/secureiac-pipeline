@@ -45,3 +45,38 @@
     name: k3s
     enabled: true
     state: started
+
+- name: Installer les outils utilisés par la mise en service
+  ansible.builtin.apt:
+    name: [jq, openssl]
+    install_recommends: false
+
+- name: Créer le dossier des manifestes
+  ansible.builtin.file:
+    path: /var/lib/secureiac/rendered
+    state: directory
+    mode: "0700"
+
+- name: Préparer les manifestes propres à cette installation
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/var/lib/secureiac/rendered/{{ item }}"
+    mode: "0600"
+  loop: [vault.yaml, routes.yaml]
+
+# Le même contrôle sert au déploiement et à la détection de dérive du cluster.
+- name: Comparer le cluster au code
+  ansible.builtin.command: /opt/secureiac/deploy/kubernetes.sh diff
+  register: k3s_diff
+  changed_when: k3s_diff.rc != 0
+  failed_when: false
+  check_mode: false
+
+- name: Mettre le cluster en conformité
+  ansible.builtin.command: /opt/secureiac/deploy/kubernetes.sh apply
+  environment:
+    KEY_VAULT: "{{ key_vault_name }}"
+    TENANT_ID: "{{ azure_tenant_id }}"
+    APP_IDENTITY_ID: "{{ app_identity_id }}"
+    REPOSITORY_ID: "{{ github_repository_id }}"
+  changed_when: k3s_diff.rc != 0

@@ -1,0 +1,4 @@
+misconfigurations:
+  - id: KSV-0109
+    paths: [k8s/portal/database.yaml]
+    statement: Faux positif. Le script SQL lit le mot de passe dans un secret monté, il n'en contient aucun.

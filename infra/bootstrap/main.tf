@@ -49,6 +49,9 @@ resource "azurerm_resource_group" "site" {
 
 # --- État distant : chiffré, versionné, verrouillé par bail de blob, sans clé partagée ---
 
+# Accès réseau ouvert, car les adresses des runners GitHub changent à chaque exécution. L'accès aux données
+# exige une identité Entra ID et un rôle sur ce conteneur ; les clés partagées sont désactivées.
+#trivy:ignore:AZU-0012
 resource "azurerm_storage_account" "state" {
   name                = "st${var.project}${local.name_suffix}"
   resource_group_name = azurerm_resource_group.mgmt.name

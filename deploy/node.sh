@@ -5,7 +5,10 @@
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 HOME=/root
 
-apt_get() { apt-get -qq -o DPkg::Lock::Timeout=300 -o Dpkg::Use-Pty=0 "$@" >/dev/null 2>&1; }
+apt_get() {
+  local log
+  log=$(apt-get -qq -o DPkg::Lock::Timeout=300 -o Dpkg::Use-Pty=0 "$@" 2>&1) || { tail -n 20 <<<"$log"; return 1; }
+}
 
 if [ "$MODE" = wireguard-key ]; then
   cloud-init status --wait >/dev/null 2>&1 || true
@@ -20,8 +23,10 @@ install -d -m 0700 /etc/secureiac /var/log/secureiac
 base64 -d <<<"$VARS_B64" > /etc/secureiac/vars.json
 chmod 0600 /etc/secureiac/vars.json
 
-command -v ansible-playbook >/dev/null && command -v lynis >/dev/null ||
-  { apt_get update; apt_get install --no-install-recommends ansible-core git lynis; }
+if ! command -v ansible-playbook >/dev/null || ! command -v lynis >/dev/null; then
+  apt_get update
+  apt_get install --no-install-recommends ansible-core git lynis
+fi
 
 # Mesure de référence, avant tout durcissement.
 [ -s /var/log/secureiac/lynis-before.dat ] ||

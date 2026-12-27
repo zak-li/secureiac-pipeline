@@ -60,6 +60,12 @@
     mode: "0644"
   loop: [/etc/issue, /etc/issue.net]
 
+- name: Créer le dossier des règles de mots de passe
+  ansible.builtin.file:
+    path: /etc/security/pwquality.conf.d
+    state: directory
+    mode: "0755"
+
 - name: Exiger des mots de passe robustes (CIS 5.3)
   ansible.builtin.copy:
     dest: /etc/security/pwquality.conf.d/secureiac.conf

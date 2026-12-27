@@ -12,9 +12,31 @@
     DB              /var/lib/fluent-bit/journal.db
     Mem_Buf_Limit   10M
 
+{% if machine == 'k3s' %}
+[INPUT]
+    Name              tail
+    Tag               kube.*
+    Path              /var/log/containers/*.log
+    multiline.parser  cri
+    DB                /var/lib/fluent-bit/containers.db
+    Mem_Buf_Limit     10M
+    Skip_Long_Lines   on
+    Path_Key          file
+
 [OUTPUT]
     Name        loki
-    Match       *
+    Match       kube.*
+    Host        127.0.0.1
+    Port        {{ loki_node_port }}
+    Labels      job=containers, machine=k3s, site=cloud
+    Label_Keys  $file
+    Line_Format key_value
+    Retry_Limit 10
+
+{% endif %}
+[OUTPUT]
+    Name        loki
+    Match       host
     Host        {{ '127.0.0.1' if machine == 'k3s' else ip.vpn_cloud }}
     Port        {{ loki_node_port }}
     Labels      job=journal, machine={{ machine }}, site={{ 'cloud' if machine == 'k3s' else 'onprem' }}

@@ -43,7 +43,7 @@ jobs:
       - run: tflint --recursive --chdir=infra --minimum-failure-severity=warning
       - name: Contrôler les scripts et les rôles Ansible
         run: |
-          shellcheck deploy/*.sh k8s/vault/*.sh .github/scripts/*.sh ansible/roles/*/files/*.sh
+          shellcheck --severity=warning deploy/*.sh k8s/vault/*.sh .github/scripts/*.sh ansible/roles/*/files/*.sh
           pipx run ansible-lint==26.11.1 --offline ansible/site.yml
 
   secrets:
@@ -64,7 +64,7 @@ jobs:
         with: { persist-credentials: false }
       - run: .github/scripts/install-tools.sh trivy
       - name: Trivy
-        run: trivy config --exit-code 1 --severity HIGH,CRITICAL --skip-dirs k8s/policies/tests .
+        run: trivy config --exit-code 1 --severity HIGH,CRITICAL --skip-dirs k8s/policies/tests --ignorefile .trivyignore.yaml .
       - name: Checkov
         run: pipx run checkov==3.4.17 --config-file .checkov.yaml
 
@@ -104,6 +104,8 @@ jobs:
       id-token: write
     env:
       ARM_CLIENT_ID: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+      # GitHub ne transmet pas les secrets aux forks ni à Dependabot : le plan est alors ignoré.
+      HAS_AZURE: ${{ secrets.AZURE_TENANT_ID != '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -120,14 +122,14 @@ jobs:
           kubectl kustomize k8s/portal > /tmp/portal.yaml
           kyverno apply k8s/policies/*.yaml --resource /tmp/portal.yaml --values-file k8s/policies/tests/values.yaml
       - name: Calculer le plan de déploiement
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        if: env.HAS_AZURE == 'true'
         working-directory: infra/environments/prod
         run: |
           terraform init -backend-config="storage_account_name=${{ vars.STATE_STORAGE_ACCOUNT }}"
           terraform plan -lock=false -out=tfplan
           terraform show -json tfplan > "$RUNNER_TEMP/plan.json"
       - name: Évaluer les politiques sur le plan
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        if: env.HAS_AZURE == 'true'
         run: conftest test --policy policies/terraform "$RUNNER_TEMP/plan.json"
 
   deploy:

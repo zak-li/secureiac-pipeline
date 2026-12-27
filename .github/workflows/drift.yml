@@ -1,0 +1,74 @@
+name: Détection de dérive
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: drift
+
+jobs:
+  drift:
+    name: Comparer Azure au code
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_PLAN_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_owner: ${{ vars.OWNER_TAG }}
+      TF_VAR_ssh_public_key: ${{ vars.SSH_PUBLIC_KEY }}
+      PUBLIC_FQDN: ${{ vars.PUBLIC_FQDN }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: .github/scripts/install-tools.sh terraform
+      - name: Chercher les écarts
+        working-directory: infra/environments/prod
+        run: |
+          terraform init -input=false -backend-config="storage_account_name=${{ vars.STATE_STORAGE_ACCOUNT }}"
+          terraform plan -input=false -lock=false -out="$RUNNER_TEMP/tfplan"
+          terraform show -json "$RUNNER_TEMP/tfplan" |
+            jq -r '.resource_changes[] | select(.change.actions != ["no-op"] and .change.actions != ["read"]) | .address' > "$RUNNER_TEMP/drift.txt"
+          echo "COUNT=$(wc -l < "$RUNNER_TEMP/drift.txt")" >> "$GITHUB_ENV"
+      - name: Publier la mesure et lire les alertes actives
+        id: metrics
+        continue-on-error: true
+        env:
+          ALERTS_FILE: ${{ runner.temp }}/alerts.json
+        run: |
+          printf '# TYPE secureiac_terraform_drift gauge\nsecureiac_terraform_drift %s\n' "$COUNT" |
+            .github/scripts/report-metrics.sh drift
+      - name: Tenir à jour l'issue d'alerte
+        run: |
+          body=$RUNNER_TEMP/body.md
+          if [ "$COUNT" -gt 0 ]; then
+            { echo "**$COUNT ressource(s) Azure diffèrent du code Terraform :**"; echo; sed 's/.*/- `&`/' "$RUNNER_TEMP/drift.txt"; echo; } >> "$body"
+          fi
+          if [ -s "$RUNNER_TEMP/alerts.json" ]; then
+            jq -r '.[] | select(.labels.alertname != "DeriveInfrastructure") | "- **\(.labels.alertname)** : \(.annotations.summary // "")"' "$RUNNER_TEMP/alerts.json" > "$RUNNER_TEMP/alerts.md"
+            [ ! -s "$RUNNER_TEMP/alerts.md" ] || { echo "**Alertes de la supervision :**"; echo; cat "$RUNNER_TEMP/alerts.md"; } >> "$body"
+          elif [ "${{ steps.metrics.outcome }}" = failure ]; then
+            echo "**La supervision est injoignable.**" >> "$body"
+          fi
+
+          gh label create derive --color B60205 --description "Écart détecté automatiquement" --repo "$GITHUB_REPOSITORY" 2>/dev/null || true
+          issue=$(gh issue list --repo "$GITHUB_REPOSITORY" --label derive --state open --json number --jq '.[0].number // empty')
+          if [ -s "$body" ]; then
+            printf '\n[Exécution](%s/%s/actions/runs/%s)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> "$body"
+            if [ -n "$issue" ]; then
+              gh issue edit "$issue" --repo "$GITHUB_REPOSITORY" --body-file "$body"
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --label derive --title "Dérive ou alerte détectée" --body-file "$body"
+            fi
+          elif [ -n "$issue" ]; then
+            gh issue close "$issue" --repo "$GITHUB_REPOSITORY" --comment "Retour à la normale."
+          fi
