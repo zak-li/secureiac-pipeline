@@ -9,9 +9,10 @@ on:
 permissions:
   contents: read
 
+# Sur main, chaque commit est contrôlé sans attendre l'approbation du précédent.
 concurrency:
-  group: pipeline-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: pipeline-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 env:
   TF_IN_AUTOMATION: "true"

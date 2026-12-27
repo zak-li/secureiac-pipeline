@@ -18,3 +18,6 @@ id_*
 
 # Document de l'école, à ne pas publier
 *.pdf
+
+# Rapport : contient des noms de personnes
+rapport/
