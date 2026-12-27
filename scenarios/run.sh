@@ -89,7 +89,7 @@ case $number in
   5)
     script='#!/bin/bash
 start=$(date +%s%3N)
-output=$(k3s kubectl run privilegie --image=docker.io/library/busybox:1.37 --privileged --restart=Never 2>&1) && status=accepté || status=refusé
+output=$(k3s kubectl run privilegie --image=docker.io/library/busybox:1.37 --privileged --restart=Never 2>&1) && status=accepte || status=refuse
 echo "RESULTAT=$status"
 echo "DUREE_MS=$(($(date +%s%3N) - start))"
 echo "$output" | tail -n 5
@@ -98,7 +98,7 @@ k3s kubectl delete pod privilegie --ignore-not-found >/dev/null 2>&1'
       --scripts "$script" --query 'value[0].message' --output tsv | tr -d '\r')
     echo "$output"
     duration=$(sed -n 's/^DUREE_MS=//p' <<<"$output")
-    if grep -q 'RESULTAT=refusé' <<<"$output" && grep -q K8S01 <<<"$output"; then blocked=oui; else blocked=non; fi
+    if grep -q 'RESULTAT=refuse' <<<"$output" && grep -q K8S01 <<<"$output"; then blocked=oui; else blocked=non; fi
     record "pod en mode privilégié" "Kyverno" "$blocked" "$(awk "BEGIN {print $duration / 1000}")"
     [ "$blocked" = oui ]
     ;;
