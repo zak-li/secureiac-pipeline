@@ -2,7 +2,8 @@ name: Détection de dérive
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    # Les minutes 0 et 30 sont les plus chargées chez GitHub.
+    - cron: "13,43 * * * *"
   workflow_dispatch:
 
 permissions:
