@@ -22,7 +22,9 @@
       password_encryption = 'scram-sha-256'
       log_connections = on
       log_disconnections = on
-      log_statement = 'ddl'
+      # Vault crée ses comptes par SQL : journaliser ces ordres écrirait leurs mots de passe en clair.
+      # La trace de chaque création est dans l'audit de Vault.
+      log_statement = 'none'
       log_line_prefix = '%m [%p] %q%u@%d %h '
     owner: postgres
     group: postgres

@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+    # Un changement de documentation est contrôlé dans sa pull request, mais ne demande aucun déploiement.
+    paths-ignore: ["**.md"]
   workflow_dispatch:
 
 permissions:
