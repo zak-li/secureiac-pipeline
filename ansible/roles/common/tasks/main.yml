@@ -134,6 +134,12 @@
       APT::Periodic::Unattended-Upgrade "1";
     mode: "0644"
 
+# Sans attendre le passage quotidien. Des correctifs en attente ne sont pas une dérive du code.
+- name: Appliquer les correctifs de sécurité disponibles
+  ansible.builtin.command: unattended-upgrade
+  when: not ansible_check_mode
+  changed_when: false
+
 - name: Créer le dossier des métriques locales
   ansible.builtin.file:
     path: /var/lib/prometheus/node-exporter
