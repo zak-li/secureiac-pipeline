@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Portail client</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <main>
+    <h1>Portail client</h1>
+    <p>Données fictives, lues dans le centre de données par le VPN.</p>
+
+    {% for error in errors %}<p class="error" role="alert">{{ error }}</p>{% endfor %}
+
+    {% if accounts %}
+    <table>
+      <thead><tr><th scope="col">Titulaire</th><th scope="col">Compte</th><th scope="col">Solde (MAD)</th></tr></thead>
+      <tbody>
+        {% for account in accounts %}
+        <tr><td>{{ account.holder }}</td><td>{{ account.kind }}</td><td>{{ account.balance }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+
+    <h2>Identifiants dynamiques en cours</h2>
+    <dl>
+      <dt>Cœur bancaire</dt><dd>{{ core_user or "indisponible" }}</dd>
+      <dt>Base du portail</dt><dd>{{ portal_user or "indisponible" }}</dd>
+      <dt>Visites enregistrées</dt><dd>{{ visits if visits is not none else "indisponible" }}</dd>
+    </dl>
+  </main>
+</body>
+</html>

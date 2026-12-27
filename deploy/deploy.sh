@@ -2,11 +2,13 @@
 # Configure les machines sans ouvrir SSH : chaque commande passe par l'API Azure et l'identité appelante.
 # Usage : deploy/deploy.sh [fw k3s db app]    (toutes les machines par défaut)
 set -euo pipefail
+trap 'echo "Échec à la ligne $LINENO de deploy.sh" >&2' ERR
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1
 
 PROJECT=secureiac
 REPO=$(git remote get-url origin)
+REPO=${REPO%.git}
 COMMIT=${COMMIT:-$(git rev-parse HEAD)}
 MACHINES=("$@")
 [ $# -gt 0 ] || MACHINES=(fw k3s db app)
@@ -36,7 +38,7 @@ fqdn=$(public_ip cloud dnsSettings.fqdn)
 tenant_id=$(az account show --query tenantId --output tsv | tr -d '\r')
 key_vault=$(az keyvault list --resource-group "rg-$PROJECT-mgmt" --query '[0].name' --output tsv | tr -d '\r')
 app_identity=$(az identity show --resource-group "rg-$PROJECT-mgmt" --name "id-$PROJECT-vm-app" --query principalId --output tsv | tr -d '\r')
-repository_id=$(git ls-remote --exit-code origin >/dev/null && curl -sf "https://api.github.com/repos/${REPO#https://github.com/}" | sed -nE '0,/"id"/s/.*"id": ([0-9]+).*/\1/p')
+repository_id=$(curl -sf "https://api.github.com/repos/${REPO#https://github.com/}" | sed -nE '0,/"id"/s/.*"id": ([0-9]+).*/\1/p')
 
 peer_key_for_fw="" peer_key_for_k3s=""
 for machine in "${MACHINES[@]}"; do
