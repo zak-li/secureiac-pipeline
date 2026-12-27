@@ -1,4 +1,4 @@
-FROM docker.io/library/python:3.14-slim
+FROM docker.io/library/python:3.15-slim
 
 # Correctifs de sécurité publiés depuis la construction de l'image de base.
 RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
