@@ -1,0 +1,95 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: prometheus
+  namespace: kube-system
+spec:
+  repo: https://prometheus-community.github.io/helm-charts
+  chart: prometheus
+  version: 31.3.1
+  targetNamespace: monitoring
+  valuesContent: |-
+    server:
+      retention: 15d
+      global:
+        scrape_interval: 30s
+        evaluation_interval: 30s
+      persistentVolume:
+        size: 8Gi
+      resources:
+        requests: { cpu: 100m, memory: 300Mi }
+        limits: { memory: 900Mi }
+    # Les machines ont déjà leur propre node-exporter, installé par Ansible.
+    prometheus-node-exporter:
+      enabled: false
+    kube-state-metrics:
+      resources:
+        limits: { memory: 128Mi }
+    prometheus-pushgateway:
+      enabled: true
+      persistentVolume:
+        enabled: true
+        size: 100Mi
+      resources:
+        limits: { memory: 64Mi }
+    alertmanager:
+      enabled: true
+      persistence:
+        size: 100Mi
+      resources:
+        limits: { memory: 64Mi }
+    extraScrapeConfigs: |
+      - job_name: machines
+        static_configs:
+          - targets: ["10.10.1.4:9100"]
+            labels: { machine: k3s, site: cloud }
+          - targets: ["10.99.0.1:9100"]
+            labels: { machine: fw, site: onprem }
+          - targets: ["10.20.10.4:9100"]
+            labels: { machine: app, site: onprem }
+          - targets: ["10.20.20.4:9100"]
+            labels: { machine: db, site: onprem }
+      - job_name: vault
+        metrics_path: /v1/sys/metrics
+        params: { format: [prometheus] }
+        static_configs:
+          - targets: ["vault-active.vault.svc:8200"]
+    serverFiles:
+      alerting_rules.yml:
+        groups:
+          - name: secureiac
+            rules:
+              - alert: VpnInterrompu
+                expr: time() - wireguard_latest_handshake_seconds > 300
+                for: 1m
+                labels: { severity: critical }
+                annotations:
+                  summary: "VPN interrompu sur {{ $labels.machine }} : aucune négociation depuis 5 minutes."
+              - alert: MachineInjoignable
+                expr: up{job="machines"} == 0
+                for: 3m
+                labels: { severity: critical }
+                annotations:
+                  summary: "La machine {{ $labels.machine }} ne répond plus."
+              - alert: DeriveConfiguration
+                expr: secureiac_config_drift > 0
+                labels: { severity: warning }
+                annotations:
+                  summary: "{{ $labels.machine }} : {{ $value }} écart(s) entre la machine et le code Ansible."
+              - alert: ControleDeriveEnEchec
+                expr: secureiac_config_drift_failed > 0 or time() - secureiac_config_drift_timestamp_seconds > 3600
+                for: 10m
+                labels: { severity: warning }
+                annotations:
+                  summary: "{{ $labels.machine }} : le contrôle de dérive n'aboutit plus."
+              - alert: DeriveInfrastructure
+                expr: secureiac_terraform_drift > 0
+                labels: { severity: critical }
+                annotations:
+                  summary: "{{ $value }} ressource(s) Azure modifiée(s) hors du code Terraform."
+              - alert: VaultVerrouille
+                expr: vault_core_unsealed == 0 or absent(vault_core_unsealed)
+                for: 3m
+                labels: { severity: critical }
+                annotations:
+                  summary: "Vault est verrouillé ou injoignable."

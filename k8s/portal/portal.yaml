@@ -1,0 +1,73 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: portal
+  namespace: portal
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: portal
+  namespace: portal
+  labels: &labels
+    app.kubernetes.io/name: portal
+    app.kubernetes.io/part-of: portal
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: portal }
+  template:
+    metadata:
+      labels: *labels
+      annotations:
+        # Vault injecte les identifiants en mémoire : ils n'apparaissent dans aucun fichier de déploiement.
+        vault.hashicorp.com/agent-inject: "true"
+        vault.hashicorp.com/role: portal
+        vault.hashicorp.com/agent-inject-secret-db.json: database/creds/portal
+        vault.hashicorp.com/agent-inject-template-db.json: |
+          {{- with secret "database/creds/portal" -}}
+          {"username": "{{ .Data.username }}", "password": "{{ .Data.password }}"}
+          {{- end -}}
+        vault.hashicorp.com/agent-run-as-user: "10001"
+        vault.hashicorp.com/agent-run-as-group: "10001"
+        vault.hashicorp.com/agent-limits-cpu: 100m
+        vault.hashicorp.com/agent-limits-mem: 96Mi
+        vault.hashicorp.com/agent-requests-cpu: 10m
+        vault.hashicorp.com/agent-requests-mem: 48Mi
+    spec:
+      serviceAccountName: portal
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: portal
+          # L'étiquette est l'empreinte du dossier app/portal : même code, même image.
+          image: ghcr.io/zak-li/secureiac-pipeline/portal:local
+          env:
+            - { name: CORE_API, value: "http://10.20.10.4:8080" }
+            - { name: DB_HOST, value: portal-db }
+          ports: [{ name: http, containerPort: 8080 }]
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 30
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 192Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: portal
+  namespace: portal
+spec:
+  selector: { app.kubernetes.io/name: portal }
+  ports: [{ name: http, port: 8080, targetPort: http }]

@@ -1,0 +1,46 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: grafana
+  namespace: kube-system
+spec:
+  repo: https://grafana-community.github.io/helm-charts
+  chart: grafana
+  version: 15.7.0
+  targetNamespace: monitoring
+  valuesContent: |-
+    # Mot de passe généré par k8s/vault/setup.sh et conservé dans Vault.
+    admin:
+      existingSecret: grafana-admin
+      userKey: username
+      passwordKey: password
+    grafana.ini:
+      server:
+        root_url: "%(protocol)s://%(domain)s/grafana/"
+        serve_from_sub_path: true
+      users:
+        allow_sign_up: false
+      analytics:
+        reporting_enabled: false
+        check_for_updates: false
+    persistence:
+      enabled: false
+    resources:
+      requests: { cpu: 50m, memory: 150Mi }
+      limits: { memory: 400Mi }
+    datasources:
+      datasources.yaml:
+        apiVersion: 1
+        datasources:
+          - { name: Prometheus, uid: prometheus, type: prometheus, url: "http://prometheus-server.monitoring.svc", isDefault: true }
+          - { name: Loki, uid: loki, type: loki, url: "http://loki.monitoring.svc:3100" }
+    dashboardProviders:
+      dashboardproviders.yaml:
+        apiVersion: 1
+        providers:
+          - name: secureiac
+            type: file
+            allowUiUpdates: false
+            options: { path: /var/lib/grafana/dashboards/secureiac }
+    dashboardsConfigMaps:
+      secureiac: grafana-dashboards

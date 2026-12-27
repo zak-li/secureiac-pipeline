@@ -1,0 +1,73 @@
+apiVersion: helm.cattle.io/v1
+kind: HelmChart
+metadata:
+  name: vault
+  namespace: kube-system
+spec:
+  repo: https://helm.releases.hashicorp.com
+  chart: vault
+  version: 0.35.0
+  targetNamespace: vault
+  valuesContent: |-
+    injector:
+      replicas: 1
+      agentImage:
+        repository: docker.io/hashicorp/vault
+      resources:
+        requests: { cpu: 20m, memory: 64Mi }
+        limits: { memory: 128Mi }
+    server:
+      resources:
+        requests: { cpu: 100m, memory: 200Mi }
+        limits: { memory: 512Mi }
+      affinity: ""
+      dataStorage:
+        size: 2Gi
+      auditStorage:
+        enabled: true
+        size: 2Gi
+      ha:
+        enabled: true
+        replicas: 1
+        raft:
+          enabled: true
+          setNodeId: true
+          # TLS s'arrête à Traefik ; à l'intérieur, Vault n'est joignable que par le cluster et le VPN.
+          config: |
+            ui = false
+            listener "tcp" {
+              tls_disable     = 1
+              address         = "[::]:8200"
+              cluster_address = "[::]:8201"
+              telemetry {
+                unauthenticated_metrics_access = "true"
+              }
+            }
+            storage "raft" {
+              path = "/vault/data"
+            }
+            # Déverrouillage automatique par le coffre Azure, avec l'identité de la machine.
+            seal "azurekeyvault" {
+              tenant_id  = "{{ azure_tenant_id }}"
+              vault_name = "{{ key_vault_name }}"
+              key_name   = "vault-unseal"
+            }
+            telemetry {
+              prometheus_retention_time = "60s"
+              disable_hostname          = true
+            }
+            service_registration "kubernetes" {}
+---
+# Accès du serveur applicatif on-premise, par le VPN uniquement.
+apiVersion: v1
+kind: Service
+metadata:
+  name: vault-vpn
+  namespace: vault
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: vault
+    component: server
+  ports:
+    - { name: http, port: 8200, targetPort: 8200, nodePort: {{ vault_node_port }} }

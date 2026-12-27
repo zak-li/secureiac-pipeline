@@ -1,0 +1,90 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: portal-db-init
+  namespace: portal
+data:
+  # Exécuté une seule fois, à la création de la base.
+  init.sh: |
+    #!/bin/bash
+    set -euo pipefail
+    psql -v ON_ERROR_STOP=1 -U postgres -d portal -v password="$(cat /run/bootstrap/vault-admin)" <<'SQL'
+    CREATE TABLE visits (id bigserial PRIMARY KEY, visited_at timestamptz NOT NULL DEFAULT now());
+    CREATE ROLE portal_writer NOLOGIN;
+    GRANT SELECT, INSERT ON visits TO portal_writer;
+    GRANT USAGE ON SEQUENCE visits_id_seq TO portal_writer;
+    CREATE ROLE vault_admin LOGIN CREATEROLE PASSWORD :'password';
+    GRANT portal_writer TO vault_admin WITH ADMIN OPTION;
+    SQL
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: portal-db
+  namespace: portal
+  labels: &labels
+    app.kubernetes.io/name: portal-db
+    app.kubernetes.io/part-of: portal
+spec:
+  serviceName: portal-db
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: portal-db }
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: postgres
+          image: docker.io/library/postgres:17.12
+          env:
+            - { name: POSTGRES_DB, value: portal }
+            - { name: POSTGRES_PASSWORD_FILE, value: /run/bootstrap/postgres }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          ports: [{ name: postgres, containerPort: 5432 }]
+          readinessProbe:
+            exec: { command: [pg_isready, -U, postgres, -d, portal] }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: run, mountPath: /var/run/postgresql }
+            - { name: tmp, mountPath: /tmp }
+            - { name: init, mountPath: /docker-entrypoint-initdb.d }
+            - { name: bootstrap, mountPath: /run/bootstrap, readOnly: true }
+      volumes:
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: init
+          configMap: { name: portal-db-init }
+        # Créé avec des valeurs aléatoires lors du déploiement ; Vault remplace ensuite le mot de passe.
+        - name: bootstrap
+          secret: { secretName: portal-db-bootstrap }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources: { requests: { storage: 1Gi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: portal-db
+  namespace: portal
+spec:
+  selector: { app.kubernetes.io/name: portal-db }
+  ports: [{ name: postgres, port: 5432, targetPort: postgres }]

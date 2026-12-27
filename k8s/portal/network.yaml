@@ -1,0 +1,61 @@
+# Tout est refusé par défaut, y compris l'accès aux identités Azure (169.254.169.254).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: portal
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: portal
+  namespace: portal
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: portal }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { app.kubernetes.io/name: traefik }
+      ports: [{ port: 8080 }]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+      ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: vault }
+      ports: [{ port: 8200 }]
+    - to:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: portal-db }
+      ports: [{ port: 5432 }]
+    - to:
+        - ipBlock: { cidr: 10.20.10.4/32 }
+      ports: [{ port: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: portal-db
+  namespace: portal
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: portal-db }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: portal }
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: vault }
+          podSelector:
+            matchLabels: { component: server }
+      ports: [{ port: 5432 }]

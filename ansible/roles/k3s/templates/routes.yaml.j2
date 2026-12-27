@@ -1,0 +1,91 @@
+{% set tls = '{ certResolver: letsencrypt }' %}
+# Vault n'expose à Internet que les deux chemins utiles au pipeline.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: vault-pipeline
+  namespace: vault
+spec:
+  entryPoints: [websecure]
+  routes:
+    - kind: Rule
+      match: Host(`{{ public_fqdn }}`) && (Path(`/v1/auth/github/login`) || Path(`/v1/kv/data/pipeline/metrics`))
+      services: [{ name: vault-active, port: 8200 }]
+  tls: {{ tls }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: pipeline-auth
+  namespace: monitoring
+spec:
+  basicAuth: { secret: pipeline-metrics, removeHeader: true }
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: strip-push
+  namespace: monitoring
+spec:
+  stripPrefix: { prefixes: [/push] }
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: strip-alerts
+  namespace: monitoring
+spec:
+  stripPrefix: { prefixes: [/alerts] }
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: rate-limit
+  namespace: monitoring
+spec:
+  rateLimit: { average: 20, burst: 60 }
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: pipeline
+  namespace: monitoring
+spec:
+  entryPoints: [websecure]
+  routes:
+    - kind: Rule
+      match: Host(`{{ public_fqdn }}`) && PathPrefix(`/push/metrics`)
+      middlewares: [{ name: pipeline-auth }, { name: strip-push }]
+      services: [{ name: prometheus-prometheus-pushgateway, port: 9091 }]
+    - kind: Rule
+      match: Host(`{{ public_fqdn }}`) && Path(`/alerts/api/v2/alerts`) && Method(`GET`)
+      middlewares: [{ name: pipeline-auth }, { name: strip-alerts }]
+      services: [{ name: prometheus-alertmanager, port: 9093 }]
+  tls: {{ tls }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  entryPoints: [websecure]
+  routes:
+    - kind: Rule
+      match: Host(`{{ public_fqdn }}`) && PathPrefix(`/grafana`)
+      middlewares: [{ name: rate-limit }]
+      services: [{ name: grafana, port: 80 }]
+  tls: {{ tls }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: portal
+  namespace: portal
+spec:
+  entryPoints: [websecure]
+  routes:
+    - kind: Rule
+      match: Host(`{{ public_fqdn }}`)
+      services: [{ name: portal, port: 8080 }]
+  tls: {{ tls }}

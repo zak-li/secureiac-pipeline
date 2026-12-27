@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: vault
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kyverno
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+---
+# Les politiques strictes s'appliquent aux espaces portant ce profil.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: portal
+  labels:
+    secureiac/profile: restricted
+    pod-security.kubernetes.io/enforce: baseline

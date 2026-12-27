@@ -1,0 +1,18 @@
+# Seul point d'entrée public : HTTPS avec certificat Let's Encrypt, validé sur le port 443.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    ports:
+      web:
+        expose:
+          default: false
+    persistence:
+      enabled: true
+      size: 128Mi
+    additionalArguments:
+      - --certificatesresolvers.letsencrypt.acme.tlschallenge=true
+      - --certificatesresolvers.letsencrypt.acme.storage=/data/acme.json

@@ -20,7 +20,8 @@ run() {
   local machine=$1 script output
   shift
   script=$(mktemp)
-  { printf 'export %q\n' "$@"; cat deploy/node.sh; } > "$script"
+  # Sans cette première ligne, Azure exécute le script avec sh.
+  { echo '#!/bin/bash'; printf 'export %q\n' "$@"; cat deploy/node.sh; } > "$script"
   output=$(az vm run-command invoke --resource-group "$(resource_group "$machine")" --name "vm-$PROJECT-$machine" \
     --command-id RunShellScript --scripts "@$(cygpath -m "$script" 2>/dev/null || echo "$script")" \
     --query 'value[0].message' --output tsv | tr -d '\r')
@@ -29,7 +30,13 @@ run() {
 }
 
 public_ip() { az network public-ip show --resource-group "rg-$PROJECT-$1" --name "pip-$1" --query "$2" --output tsv | tr -d '\r'; }
-wireguard_key() { run "$1" MODE=wireguard-key | sed -n 's/^PUBLIC_KEY=//p'; }
+wireguard_key() {
+  local output key
+  output=$(run "$1" MODE=wireguard-key)
+  key=$(sed -n 's/^PUBLIC_KEY=//p' <<<"$output")
+  [ -n "$key" ] || { printf 'Clé VPN de %s introuvable :\n%s\n' "$1" "$output" >&2; return 1; }
+  echo "$key"
+}
 
 echo "Lecture des paramètres"
 cloud_ip=$(public_ip cloud ipAddress)
