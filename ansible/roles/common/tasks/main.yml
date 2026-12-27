@@ -31,12 +31,22 @@
   ansible.builtin.copy:
     dest: /etc/sysctl.d/90-secureiac.conf
     content: |
-      {% for key, value in common_sysctl.items() %}
+      {% for key, value in common_sysctl_all.items() %}
       {{ key }} = {{ value }}
       {% endfor %}
-      net.ipv4.ip_forward = {{ common_ip_forward }}
     mode: "0644"
-  notify: Recharger sysctl
+
+# Le fichier peut être correct sans que le noyau l'applique : on contrôle les valeurs actives.
+- name: Relever les paramètres noyau actifs
+  ansible.builtin.command: "sysctl -n {{ common_sysctl_all.keys() | join(' ') }}"
+  register: common_sysctl_active
+  changed_when: false
+  check_mode: false
+
+- name: Recharger les paramètres noyau s'ils diffèrent
+  ansible.builtin.command: sysctl --system
+  when: common_sysctl_active.stdout_lines != (common_sysctl_all.values() | map('string') | list)
+  changed_when: true
 
 # Ubuntu ne crée ce dossier qu'à la première connexion ; la validation en a besoin.
 - name: Créer le dossier d'exécution de SSH

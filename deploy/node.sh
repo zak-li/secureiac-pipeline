@@ -7,7 +7,7 @@ export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 HOME=/root
 
 apt_get() {
   local log
-  log=$(apt-get -qq -o DPkg::Lock::Timeout=300 -o Dpkg::Use-Pty=0 "$@" 2>&1) || { tail -n 20 <<<"$log"; return 1; }
+  log=$(apt-get -qq -o APT::Update::Error-Mode=any -o DPkg::Lock::Timeout=300 -o Dpkg::Use-Pty=0 "$@" 2>&1) || { tail -n 20 <<<"$log"; return 1; }
 }
 
 if [ "$MODE" = wireguard-key ]; then
