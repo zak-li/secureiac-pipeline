@@ -2,3 +2,31 @@ directory: [infra, app, .github, k8s/portal, k8s/platform]
 framework: [terraform, dockerfile, github_actions, kubernetes]
 compact: true
 quiet: true
+
+# Écarts acceptés. Chaque ligne est justifiée ; tout autre écart bloque le pipeline.
+skip-check:
+  # Faux positifs : Checkov ne suit pas ces valeurs à travers les modules.
+  - CKV2_AZURE_31  # Chaque sous-réseau a un NSG, associé par le module security (vérifié par TF04 et les tests).
+  - CKV_AZURE_43   # Nom du stockage calculé, 19 caractères minuscules.
+  # Accès réseau : les runners GitHub ont des adresses variables, donc ni accès privé ni liste d'adresses.
+  - CKV_AZURE_59   # L'état exige une identité Entra ID et un rôle ; clés partagées désactivées.
+  - CKV2_AZURE_33  # Point de terminaison privé du stockage : même raison.
+  - CKV_AZURE_189  # Le coffre refuse toute adresse sauf trois, déclarées dans le code.
+  - CKV2_AZURE_32  # Point de terminaison privé du coffre : coût non justifié pour trois adresses fixes.
+  # Coût incompatible avec un crédit étudiant de 100 $.
+  - CKV_AZURE_112  # Clé protégée par module matériel : niveau Premium.
+  - CKV_AZURE_206  # Réplication géographique : l'état est versionné et reconstructible par import.
+  - CKV2_AZURE_1   # Clé gérée par le client : chiffrement Azure et chiffrement d'infrastructure déjà actifs.
+  - CKV_AZURE_33   # Le service de files d'attente n'est pas utilisé.
+  - CKV2_AZURE_21  # Lectures de l'état : tracées par le versionnement et les journaux d'activité Azure.
+  # Choix d'exploitation.
+  - CKV_AZURE_40   # L'expiration de la clé de déverrouillage rendrait Vault inaccessible.
+  - CKV_AZURE_41   # Mot de passe d'amorçage : Vault le remplace au premier contact, il ne sert plus ensuite.
+  - CKV_AZURE_50   # Les commandes à distance Azure remplacent SSH, qui reste fermé.
+  - CKV2_AZURE_39  # Les passerelles VPN ont besoin d'une adresse publique ; la console série est l'accès de secours.
+  - CKV_DOCKER_2   # Kubernetes surveille le conteneur avec ses propres sondes.
+  - CKV_K8S_15     # Étiquettes figées : inutile de télécharger l'image à chaque démarrage.
+  - CKV_K8S_38     # Le portail a besoin de son jeton pour s'authentifier auprès de Vault.
+  - CKV_K8S_40     # L'image officielle de PostgreSQL utilise l'identifiant 999.
+  - CKV_K8S_43     # Étiquettes précises ; celle du portail est l'empreinte de son code source.
+  - CKV2_K8S_6     # Loki reçoit les journaux du VPN par NodePort, incompatible avec une règle par pod.

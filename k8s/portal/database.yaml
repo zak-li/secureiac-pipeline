@@ -51,6 +51,11 @@ spec:
           ports: [{ name: postgres, containerPort: 5432 }]
           readinessProbe:
             exec: { command: [pg_isready, -U, postgres, -d, portal] }
+          livenessProbe:
+            exec: { command: [pg_isready, -U, postgres, -d, portal] }
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            failureThreshold: 5
           resources:
             requests: { cpu: 50m, memory: 64Mi }
             limits: { cpu: 500m, memory: 256Mi }
