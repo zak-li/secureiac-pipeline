@@ -14,6 +14,7 @@ Les changements notables du projet sont consignés dans ce fichier, au format [K
 
 ### Corrigé
 - L'étape 6 du pipeline échouait en lisant l'identifiant du dépôt par l'API publique de GitHub, limitée par adresse. Elle utilise maintenant la valeur fournie par GitHub Actions.
+- Le relais du contrôle de dérive s'arrêtait lorsque l'API de GitHub était injoignable un instant. Il fait maintenant jusqu'à cinq tentatives.
 
 ### Sécurité
 - PostgreSQL n'écrit plus dans son journal les ordres SQL de Vault, qui contenaient les mots de passe des comptes créés.
