@@ -23,8 +23,17 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - name: Lancer le contrôle
-        run: gh workflow run drift.yml --ref main
-      - name: Programmer le suivant
-        if: always()
-        run: gh workflow run drift-relay.yml --ref main
+      # GitHub est parfois injoignable quelques instants : sans nouvelle tentative, la chaîne s'arrêterait.
+      - name: Lancer le contrôle, puis programmer le suivant
+        run: |
+          lancer() {
+            for attente in 10 30 60 120 0; do
+              gh workflow run "$1" --ref main && return
+              sleep "$attente"
+            done
+            return 1
+          }
+          echec=0
+          lancer drift.yml || echec=1
+          lancer drift-relay.yml || echec=1
+          exit $echec
